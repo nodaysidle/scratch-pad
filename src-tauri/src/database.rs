@@ -38,6 +38,12 @@ pub fn open(folder: &Path) -> Result<Connection, AppError> {
 pub fn migrate(connection: &mut Connection, migrations: &[&str]) -> Result<(), AppError> {
     let failed = |_| AppError::Storage("The saved records could not be upgraded.".into());
     let version = user_version(connection)?;
+    // A rolled-back binary must not write into a schema it does not know.
+    if version > migrations.len() {
+        return Err(AppError::Storage(
+            "The saved records are from a newer version of Scratch Pad.".into(),
+        ));
+    }
     for (index, sql) in migrations.iter().enumerate().skip(version) {
         let transaction = connection.transaction().map_err(failed)?;
         transaction.execute_batch(sql).map_err(failed)?;

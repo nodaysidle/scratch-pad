@@ -81,6 +81,16 @@ describe("OpenPlainTextFileToReplaceNoteFeature", () => {
     expect(call.mock.calls[0]).toEqual(["open_text_file"])
   })
 
+  it("replaces an empty note without asking", async () => {
+    const { feature, store, replaceNote, confirm } = setup(async () => "Draft two")
+    store.set({ note: [], draft: "" })
+
+    await feature.openFile()
+
+    expect(confirm).not.toHaveBeenCalled()
+    expect(replaceNote).toHaveBeenCalledWith("Draft two")
+  })
+
   it("leaves the note unchanged when the confirmation is declined", async () => {
     const { feature, store, replaceNote, confirm } = setup(async () => "Draft two", false)
 

@@ -50,7 +50,8 @@ export const createOpenPlainTextFileToReplaceNoteFeature = (
       const text = await deps.call<string | null>("open_text_file")
       if (text === null) return
       deps.errors.clear(lastMessage)
-      if (!(await deps.confirm(questionFor(text), "Replace"))) return
+      // An empty note has nothing to lose, so it is replaced without asking.
+      if (deps.store.get().draft !== "" && !(await deps.confirm(questionFor(text), "Replace"))) return
       await deps.editor.replaceNote(text)
     } catch (error) {
       lastMessage = reasonFor(error)

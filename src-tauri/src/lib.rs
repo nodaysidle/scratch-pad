@@ -72,7 +72,7 @@ pub fn app_builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
         platform::datastore::list_note,
         platform::datastore::update_note,
         platform::datastore::open_text_file,
-        platform::datastore::save_markdown_file,
+        platform::datastore::mirror_note,
         platform::theme::theme_palette,
         platform::font::terminal_font,
     ])

@@ -9,17 +9,14 @@
   --bg: Canvas;
   --fg: CanvasText;
   --accent: AccentColor;
-  --danger: #b3261e;
+  /* Follows the root color-scheme, which the theme follower sets from the Omarchy theme. */
+  --danger: light-dark(#b3261e, #ff6b6b);
   --bg-raised: color-mix(in srgb, var(--bg) 92%, var(--fg));
-  --fg-dim: color-mix(in srgb, var(--fg) 65%, var(--bg));
+  --fg-dim: color-mix(in srgb, var(--fg) 72%, var(--bg));
   --line: color-mix(in srgb, var(--fg) 18%, var(--bg));
   --sel-bg: color-mix(in srgb, var(--accent) 35%, var(--bg));
   --sel-fg: var(--fg);
   font: var(--font-size, 13px)/1.5 monospace;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root { --danger: #ff6b6b; }
 }
 
 * { box-sizing: border-box; }
@@ -68,11 +65,14 @@ body { color: var(--fg); background: var(--bg); overflow: hidden; }
 .toolbar { display: flex; flex: 0 0 auto; gap: 1ch; }
 
 .mode-line { display: flex; flex: 0 0 auto; gap: 2ch; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.mode-line [data-state]::before { content: "\25CF"; margin-right: 1ch; color: var(--line); }
+.mode-line [data-state]::before { content: "\25CF"; margin-right: 1ch; color: var(--fg-dim); }
+/* Nothing written yet: the quietest dot. */
+.mode-line [data-state="fresh"]::before { color: var(--line); }
 .mode-line [data-state="unsaved"] { color: var(--fg); }
 .mode-line [data-state="unsaved"]::before { color: var(--accent); }
 /* Finding takes the mode line's place. */
-.status-bar:has(.find-bar:not([hidden])) .mode-line { display: none; }
+.status-bar:has(.find-bar:not([hidden])) .mode-line,
+.status-bar:has(.find-bar:not([hidden])) .toolbar { display: none; }
 
 .find-bar { display: flex; flex: 0 1 auto; align-items: center; gap: 1ch; min-width: 0; white-space: nowrap; }
 .find-bar input {
@@ -92,8 +92,12 @@ body { color: var(--fg); background: var(--bg); overflow: hidden; }
 .status-bar .button:hover:not(:disabled),
 .status-bar .button:focus-visible { color: var(--fg); background: var(--bg-raised); }
 .button[data-key]::before { content: attr(data-key); color: var(--fg); }
-/* Key hints only; the label stays in the DOM for the tooltip and screen readers. */
+/* Key hints at rest; the label shows while the bar is pointed at or focused (F6), and stays in the DOM
+   for the tooltip and screen readers. Too narrow a tile keeps hints only, so the bar never wraps. */
 .toolbar .button-label { display: none; }
+@media (min-width: 521px) {
+  .toolbar:hover .button-label, .toolbar:focus-within .button-label { display: inline; margin-left: 0.6ch; }
+}
 .muted { color: var(--fg-dim); }
 
 .error-banner {
@@ -117,7 +121,7 @@ body { color: var(--fg); background: var(--bg); overflow: hidden; }
   position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
   padding: 14px; background: color-mix(in srgb, var(--bg) 70%, transparent);
 }
-.dialog { max-width: 420px; padding: 14px; background: var(--bg-raised); border: 1px solid var(--accent); }
+.dialog { max-width: 420px; max-height: 100%; overflow-y: auto; padding: 14px; background: var(--bg-raised); border: 1px solid var(--accent); }
 .dialog p { margin: 0 0 14px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
 

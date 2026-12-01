@@ -47,6 +47,10 @@ fn migrations_apply_in_order_and_record_the_schema_version() {
     assert_eq!(user_version(&connection).unwrap(), 2);
     migrate(&mut connection, &[create, alter]).unwrap();
     assert_eq!(user_version(&connection).unwrap(), 2, "applied migrations never run twice");
+    assert!(
+        migrate(&mut connection, &[create]).is_err(),
+        "an older build refuses a schema newer than it knows"
+    );
 }
 
 #[test]

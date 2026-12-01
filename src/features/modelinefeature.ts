@@ -9,7 +9,7 @@ export interface ModeLineFeature {
   destroy: () => void
 }
 
-/** The editor's status line: whether the note is saved, and nothing else. */
+/** The editor's status line: whether the note is fresh, saved or unsaved, and nothing else. */
 export const createModeLineFeature = (deps: ModeLineDeps): ModeLineFeature => {
   const element = document.createElement("div")
   element.className = "mode-line"
@@ -18,9 +18,9 @@ export const createModeLineFeature = (deps: ModeLineDeps): ModeLineFeature => {
 
   let lastLabel: string | null = null
   const renderState = (): void => {
-    const { dirty, loadError } = deps.store.get()
-    // A note that failed to load is neither saved nor unsaved.
-    const label = loadError ? "" : dirty ? "Unsaved" : "Saved"
+    const { dirty, loadError, note } = deps.store.get()
+    // A note that failed to load is neither saved nor unsaved; one never written yet is fresh, not saved.
+    const label = loadError ? "" : dirty ? "Unsaved" : note.length === 0 ? "Fresh" : "Saved"
     if (label === lastLabel) return
     lastLabel = label
     state.textContent = label

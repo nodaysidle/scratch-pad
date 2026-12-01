@@ -1,27 +1,8 @@
-import type { call as apiCall } from "../api"
-import type { createErrorBanner } from "../errors"
 import { button } from "../ui"
 import type { createNoteStore } from "./singlenoteeditorfeature"
 
-export interface SaveNoteAsMarkdownFileDeps {
-  call: typeof apiCall
-  errors: ReturnType<typeof createErrorBanner>
-  store: ReturnType<typeof createNoteStore>
-  /** Today's date goes into the suggested file name. */
-  now: () => Date
-}
-
-export interface SaveNoteAsMarkdownFileFeature {
-  button: HTMLButtonElement
-  status: HTMLParagraphElement
-  saveMarkdown: () => Promise<void>
-}
-
-/**
- * The file name the save dialog suggests: the note's first line with letters or digits, lowercased
- * with its words joined, then the date as dd-mm-yyyy. A note with no such line is called scratchpad.
- */
-export const exportFileName = (text: string, date: Date): string => {
+/** The note's first line with letters or digits, lowercased with its words joined; else scratchpad. */
+export const noteSlug = (text: string): string => {
   const slugs = text.split("\n").map(line =>
     line
       .normalize("NFKD")
@@ -30,11 +11,35 @@ export const exportFileName = (text: string, date: Date): string => {
       .replace(/[^a-z0-9]+/g, "")
       .slice(0, 40),
   )
-  const slug = slugs.find(Boolean) ?? "scratchpad"
-  const two = (value: number): string => String(value).padStart(2, "0")
-  return `${slug}-${two(date.getDate())}-${two(date.getMonth() + 1)}-${date.getFullYear()}.md`
+  return slugs.find(Boolean) ?? "scratchpad"
 }
 
+/** The date as dd-mm-yyyy, in local time. */
+export const dayStamp = (date: Date): string => {
+  const two = (value: number): string => String(value).padStart(2, "0")
+  return `${two(date.getDate())}-${two(date.getMonth() + 1)}-${date.getFullYear()}`
+}
+
+/** A note's file name in ~/Downloads/SCRATCHPAD: the date, then the slug, such as 14-11-2026-apikeys.md. */
+export const noteFileName = (text: string, date: Date): string => `${dayStamp(date)}-${noteSlug(text)}.md`
+
+export interface SaveNoteAsMarkdownFileDeps {
+  store: ReturnType<typeof createNoteStore>
+  /** Stores the note now; each stored write also rewrites its copy in ~/Downloads/SCRATCHPAD. */
+  flush: () => Promise<boolean>
+  /** Writes the copy itself, so it is there even when the note was already stored. True when written. */
+  mirror: (text: string) => Promise<boolean>
+}
+
+export interface SaveNoteAsMarkdownFileFeature {
+  button: HTMLButtonElement
+  status: HTMLParagraphElement
+  saveMarkdown: () => Promise<void>
+}
+
+const SAVED = "Saved to Downloads/SCRATCHPAD."
+
+/** Ctrl+Shift+S: saves the note straight into ~/Downloads/SCRATCHPAD, with no dialog. */
 export const createSaveNoteAsMarkdownFileFeature = (
   deps: SaveNoteAsMarkdownFileDeps,
 ): SaveNoteAsMarkdownFileFeature => {
@@ -45,36 +50,30 @@ export const createSaveNoteAsMarkdownFileFeature = (
   let savedDraft: string | null = null
 
   deps.store.subscribe(() => {
-    if (statusElement.textContent === "The file was saved." && deps.store.get().draft !== savedDraft) {
+    if (statusElement.textContent === SAVED && deps.store.get().draft !== savedDraft) {
       statusElement.textContent = ""
     }
   })
 
-  // Rust shows the save dialog and writes the chosen file in one step, so no path reaches this code.
+  // Failures show their own banners (the store's or the copy's), so this only reports success.
   const saveMarkdown = async (): Promise<void> => {
-    if (busy) return
+    const draft = deps.store.get().draft
+    // An empty note has nothing to keep; the folder stays tidy.
+    if (busy || draft === "") return
     busy = true
     statusElement.textContent = ""
-    const draft = deps.store.get().draft
     try {
-      const saved = await deps.call<boolean>("save_markdown_file", {
-        suggestedName: exportFileName(draft, deps.now()),
-        content: "# Scratch Pad\n\n" + draft,
-      })
-      if (!saved) return
+      if (!(await deps.flush()) || !(await deps.mirror(draft))) return
       if (deps.store.get().draft === draft) {
         savedDraft = draft
-        statusElement.textContent = "The file was saved."
+        statusElement.textContent = SAVED
       }
-      deps.errors.clear("The file could not be saved.")
-    } catch {
-      deps.errors.show("The file could not be saved.", () => void saveMarkdown())
     } finally {
       busy = false
     }
   }
 
-  const actionButton = button("Save as Markdown", () => {
+  const actionButton = button("Save to SCRATCHPAD", () => {
     void saveMarkdown()
   })
 

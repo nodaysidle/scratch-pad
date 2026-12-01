@@ -9,6 +9,7 @@ import { button, confirmDialog } from "./ui"
 import { createFindFeature, type MatchRange } from "./features/findfeature"
 import { createModeLineFeature } from "./features/modelinefeature"
 import { createOpenPlainTextFileToReplaceNoteFeature } from "./features/openplaintextfiletoreplacenotefeature"
+import { createNoteMirror } from "./features/mirrornotefeature"
 import { createSaveNoteAsMarkdownFileFeature } from "./features/savenoteasmarkdownfilefeature"
 import {
   createSingleNoteEditorFeature,
@@ -25,11 +26,14 @@ root.innerHTML = `<section class="app-content" aria-label="Scratch Pad"></sectio
 
 export const errors = createErrorBanner(root)
 
+const mirror = createNoteMirror({ call, errors, now: () => new Date() })
+
 export const editor = createSingleNoteEditorFeature({
   call,
   errors,
   store,
   slots,
+  mirror,
   timers: {
     set: (fn, ms) => window.setTimeout(fn, ms),
     clear: id => window.clearTimeout(id),
@@ -44,12 +48,7 @@ export const openFeature = createOpenPlainTextFileToReplaceNoteFeature({
   confirm: confirmDialog,
 })
 
-export const saveFeature = createSaveNoteAsMarkdownFileFeature({
-  call,
-  errors,
-  store,
-  now: () => new Date(),
-})
+export const saveFeature = createSaveNoteAsMarkdownFileFeature({ store, flush: editor.flush, mirror })
 
 // Where a position in the note sits vertically, measured with an off-screen copy of the text
 // (a textarea cannot report the position of a character). A zero-width marker ensures trailing
@@ -150,7 +149,7 @@ slots.mount("actions", findButton, openFeature.button, saveNowButton, saveFeatur
 slots.mount("status", modeLine.element, find.element, saveFeature.status, copyStatus)
 
 labelled(openFeature.button, "Open", "Open text file", "Ctrl+O", "^O")
-labelled(saveFeature.button, "Export", "Save as Markdown", "Ctrl+Shift+S", "^⇧S")
+labelled(saveFeature.button, "Export", "Save to Downloads/SCRATCHPAD", "Ctrl+Shift+S", "^⇧S")
 bindShortcuts(document, {
   open: () => void openFeature.openFile(),
   save: () => void editor.flush(),

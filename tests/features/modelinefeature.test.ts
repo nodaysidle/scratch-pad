@@ -39,6 +39,14 @@ describe("ModeLineFeature", () => {
     expect(state.textContent).toBe("Saved")
   })
 
+  it("shows Fresh until the note has been written once", () => {
+    const { store, state } = setup()
+    expect(state.textContent).toBe("Fresh")
+    expect(state.dataset.state).toBe("fresh")
+    store.set({ note: [{ id: 1, text: "" }], dirty: false })
+    expect(state.textContent).toBe("Saved")
+  })
+
   it("shows no save state when the note failed to load", () => {
     const { store, state } = setup()
     store.set({ loadError: "The note could not be loaded." })
@@ -53,7 +61,7 @@ describe("ModeLineFeature", () => {
     textarea.setSelectionRange(2, 7)
     for (const type of ["input", "focus", "keyup", "click", "select"]) textarea.dispatchEvent(new Event(type))
     expect(element.children.length).toBe(1)
-    expect(element.textContent).toBe("Saved")
+    expect(element.textContent).toBe("Fresh")
   })
 
   it("destroy unsubscribes from the store", () => {

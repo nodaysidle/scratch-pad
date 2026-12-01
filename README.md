@@ -17,7 +17,7 @@
 
 ---
 
-Most notes apps start by asking where to put the note. Scratch Pad has exactly one, and it opens straight into it with the cursor ready: the phone number someone is reading out, the command you will need again in an hour, the list for today. When it has earned a file of its own, export it as Markdown and keep typing.
+Most notes apps start by asking where to put the note. Scratch Pad has exactly one, and it opens straight into it with the cursor ready: the phone number someone is reading out, the command you will need again in an hour, the list for today. Every note also lands as a Markdown file in one tidy folder, `~/Downloads/SCRATCHPAD/`.
 
 It is built for a tiling desktop. Hyprland draws the border and closes the window; Scratch Pad draws the text and four key hints, and nothing else.
 
@@ -41,13 +41,14 @@ Only three colours are taken from the theme (`background`, `foreground`, `accent
 ## What it does
 
 - **Starts fresh.** Every launch opens an empty note. Earlier notes stay saved on disk.
+- **Files every note in one folder.** Every save also writes the note to `~/Downloads/SCRATCHPAD/` as `dd-mm-yyyy-<first line>.md`, such as `01-12-2026-apikeys.md`. One file per note: it is rewritten on each save and renamed when the first line changes. `Ctrl+Shift+S` saves it there at once, with no dialog.
 - **Saves by itself.** After 10 seconds without typing, when the window loses focus, and when it closes. `Ctrl+S` saves at once. If a closing save fails, the window stays open and says so.
-- **Stays out of the way.** No header, no decorations, no settings. The bar shows the save state and four keys: `^F` find, `^O` open, `^S` save, `^⇧S` export.
+- **Stays out of the way.** No header, no decorations, no settings. The bar shows the save state and four keys: `^F` find, `^O` open, `^S` save, `^⇧S` save to SCRATCHPAD.
 - **Fits any tile.** The text starts at the left edge and fills the window, from a full-screen tile down to a small floating window (360x200).
 - **Edits like an editor.** Tab and Shift+Tab indent, Enter keeps the indent and continues `-`, `1.` and `- [ ]` lists, and undo survives all of it.
 - **Finds as you type.** `Ctrl+F` starts from the selected text and jumps to the first match while you type, highlighting it in the note.
-- **Opens and exports.** Load any UTF-8 text file (up to 10 MiB) into the note, and `Ctrl+Z` brings the old note back. Export as Markdown with a name taken from your first line and the date, such as `apikeys-14-11-2026.md`.
-- **Keeps to itself.** No network access, no account, no telemetry. Notes live in `~/.local/share/com.scratch.pad/records.sqlite3`. File dialogs run in Rust, so the web view never sees a path on your disk.
+- **Opens text files.** Load any UTF-8 text file (up to 10 MiB) into the note, and `Ctrl+Z` brings the old note back.
+- **Keeps to itself.** No network access, no account, no telemetry. Notes live in `~/.local/share/com.scratch.pad/records.sqlite3`. The open dialog runs in Rust, so the web view never sees a path on your disk.
 
 <div align="center">
   <img src="docs/screenshots/find.png" alt="The find bar open at the bottom of the window, with the match highlighted in the note" width="860">
@@ -113,7 +114,7 @@ o.window({ class = "scratch-pad" }, { tag = "+floating-window" })
 | Key | Action |
 |---|---|
 | `Ctrl+S` | Save the note now |
-| `Ctrl+Shift+S` | Export the note as Markdown |
+| `Ctrl+Shift+S` | Save the note to `~/Downloads/SCRATCHPAD/` now |
 | `Ctrl+O` | Open a text file (replaces the note after confirmation; `Ctrl+Z` brings the old note back) |
 | `Ctrl+F` | Find in the note |
 | `Enter` / `Shift+Enter` | Next / previous match while find is open |

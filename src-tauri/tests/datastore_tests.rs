@@ -3,8 +3,8 @@ use std::os::unix::fs::PermissionsExt;
 use scratch_pad_lib as backend;
 use scratch_pad_lib::error::AppError;
 use scratch_pad_lib::platform::datastore::{
-    create_note_in_db, get_note_in_db, list_note_in_db, read_text_at, suggested_file_name,
-    update_note_in_db, write_text_at, Note, NoteId, NoteInput, MAX_OPEN_BYTES,
+    create_note_in_db, get_note_in_db, list_note_in_db, read_text_at, update_note_in_db,
+    write_text_at, Note, NoteId, NoteInput, MAX_OPEN_BYTES,
 };
 
 fn read_text_file(path: String) -> Result<String, AppError> {
@@ -241,15 +241,6 @@ fn export_keeps_an_existing_files_permissions() {
 }
 
 #[test]
-fn suggested_file_name_keeps_only_the_last_component() {
-    assert_eq!(suggested_file_name("notes.md"), "notes.md");
-    assert_eq!(suggested_file_name("../x.md"), "x.md");
-    assert_eq!(suggested_file_name("/etc/passwd"), "passwd");
-    assert_eq!(suggested_file_name(".."), "");
-    assert_eq!(suggested_file_name(""), "");
-}
-
-#[test]
 fn a_refused_file_says_why() {
     let dir = tempfile::tempdir().unwrap();
 
@@ -270,4 +261,31 @@ fn a_refused_file_says_why() {
         read_text_at(&dir.path().join("missing.txt")),
         Err(AppError::Invalid("The file could not be opened.".into()))
     );
+}
+
+#[test]
+fn mirror_writes_renames_numbers_and_refuses_bad_names() {
+    use scratch_pad_lib::platform::datastore::mirror_note_at;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("SCRATCHPAD");
+
+    let first = mirror_note_at(&folder, "01-12-2026-todo.md", None, "todo").unwrap();
+    assert_eq!(first, "01-12-2026-todo.md");
+    assert_eq!(std::fs::read_to_string(folder.join(&first)).unwrap(), "todo");
+
+    // Another note with the same first line on the same day gets its own file.
+    let other = mirror_note_at(&folder, "01-12-2026-todo.md", None, "todo too").unwrap();
+    assert_eq!(other, "01-12-2026-todo-2.md");
+
+    // Rewriting under the same name overwrites; a new name replaces the old file.
+    assert_eq!(mirror_note_at(&folder, &first, Some(&first), "todo!").unwrap(), first);
+    let renamed =
+        mirror_note_at(&folder, "01-12-2026-groceries.md", Some(&first), "groceries").unwrap();
+    assert!(!folder.join(&first).exists());
+    assert_eq!(std::fs::read_to_string(folder.join(renamed)).unwrap(), "groceries");
+
+    for bad in ["../x.md", ".hidden.md", "a/b.md", "Upper.md", "x.txt", ".md", "-x.md"] {
+        assert!(mirror_note_at(&folder, bad, None, "x").is_err(), "{bad}");
+    }
+    assert!(mirror_note_at(&folder, "01-12-2026-x.md", Some("../escape.md"), "x").is_err());
 }

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Runtime, State, WebviewWindow};
+use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::error::AppError;
@@ -190,31 +190,56 @@ pub fn open_text_file<R: Runtime>(
     read_text_at(&path).map(Some)
 }
 
-/// The name is only a suggestion for the dialog: keep its last component so it cannot steer the
-/// folder. Empty when there is no last component.
-pub fn suggested_file_name(suggested: &str) -> String {
-    Path::new(suggested)
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
+const MIRROR_FAILED: &str = "The copy in Downloads/SCRATCHPAD could not be written.";
+
+/// A name the frontend may give a mirror file: `dd-mm-yyyy-slug.md` in lower-case ASCII, so it can
+/// never leave the folder or hide as a dot-file.
+fn is_mirror_name(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".md") else { return false };
+    (1..=80).contains(&stem.len())
+        && !stem.starts_with('-')
+        && stem.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// Shows the save dialog on top of the note window (suggesting `suggested_name`) and writes the
-/// chosen file in one step. Returns false when the user cancelled.
+/// Writes the note to `folder/name`, numbering the name (`-2`, `-3`, ...) when another note's file
+/// already has it, and removes `previous` when the name changed. Returns the name it wrote.
+pub fn mirror_note_at(
+    folder: &Path,
+    name: &str,
+    previous: Option<&str>,
+    text: &str,
+) -> Result<String, AppError> {
+    if !is_mirror_name(name) || previous.is_some_and(|p| !is_mirror_name(p)) {
+        return Err(AppError::Invalid(MIRROR_FAILED.into()));
+    }
+    std::fs::create_dir_all(folder).map_err(|_| AppError::Storage(MIRROR_FAILED.into()))?;
+    let stem = &name[..name.len() - 3];
+    let mut chosen = name.to_string();
+    let mut number = 2;
+    while previous != Some(chosen.as_str()) && folder.join(&chosen).exists() {
+        chosen = format!("{stem}-{number}.md");
+        number += 1;
+    }
+    write_text_at(&folder.join(&chosen), text)
+        .map_err(|_| AppError::Storage(MIRROR_FAILED.into()))?;
+    if let Some(old) = previous.filter(|old| *old != chosen) {
+        let _ = std::fs::remove_file(folder.join(old));
+    }
+    Ok(chosen)
+}
+
+/// Keeps a Markdown copy of the note in `~/Downloads/SCRATCHPAD`, rewritten on every save.
 #[tauri::command(async)]
-pub fn save_markdown_file<R: Runtime>(
+pub fn mirror_note<R: Runtime>(
     app: AppHandle<R>,
-    window: WebviewWindow<R>,
-    suggested_name: String,
-    content: String,
-) -> Result<bool, AppError> {
-    let name = suggested_file_name(&suggested_name);
-    let Some(picked) =
-        app.dialog().file().set_parent(&window).set_file_name(name).blocking_save_file()
-    else {
-        return Ok(false);
-    };
-    let path =
-        picked.into_path().map_err(|_| AppError::Invalid("The file could not be saved.".into()))?;
-    write_text_at(&path, &content).map(|()| true)
+    name: String,
+    previous: Option<String>,
+    text: String,
+) -> Result<String, AppError> {
+    let folder = app
+        .path()
+        .download_dir()
+        .map_err(|_| AppError::Storage(MIRROR_FAILED.into()))?
+        .join("SCRATCHPAD");
+    mirror_note_at(&folder, &name, previous.as_deref(), &text)
 }

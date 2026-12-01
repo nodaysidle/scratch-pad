@@ -49,6 +49,8 @@ export interface SingleNoteEditorDeps {
   timers: Timers
   slots?: ReturnType<typeof createSlots>
   host?: HTMLElement | null
+  /** Runs after each stored write with the text written; it reports its own failures. */
+  mirror?: (text: string) => Promise<unknown>
 }
 
 export interface SingleNoteEditor {
@@ -143,6 +145,7 @@ export const createSingleNoteEditorFeature = (
           ? await deps.call<{ id: number }>("update_note", { id: existing.id, input: { text } })
           : await deps.call<{ id: number }>("create_note", { input: { text } })
         savedText = text
+        await deps.mirror?.(text)
         // One compare per write: typing during the write leaves the note unsaved.
         deps.store.set({ note: [{ id: saved.id, text }], dirty: deps.store.get().draft !== text })
         deps.errors.clear("The note could not be saved.")
@@ -206,9 +209,12 @@ export const createSingleNoteEditorFeature = (
       deps.timers.clear(pendingTimer)
       pendingTimer = null
     }
-    await writeChain
-    if (!loaded || !deps.store.get().dirty) return true
-    return saveDraft()
+    // Typing during a write leaves the note dirty, so write again until nothing is left unsaved.
+    for (;;) {
+      await writeChain
+      if (!loaded || !deps.store.get().dirty) return true
+      if (!(await saveDraft())) return false
+    }
   }
 
   // Leaving the window writes the note now rather than waiting for the idle timer.

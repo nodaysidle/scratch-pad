@@ -102,17 +102,17 @@
       },
       {
         "name": "Save note as Markdown file",
-        "userOutcome": "The user saves the current note text to a Markdown file at a location the user chooses.",
+        "userOutcome": "The user saves the current note text to a Markdown file in ~/Downloads/SCRATCHPAD/.",
         "trigger": "The user activates the Save as Markdown control.",
-        "behavior": "Activating the control opens a Save panel where the user chooses the destination and file name; the suggested file name is scratch-pad.md. The file is written as Markdown with a level-one heading line '# Scratch Pad', one blank line, then the note text exactly as it appears in the text area, with no trailing newline added beyond the note text. The write replaces the whole file atomically so a failed write leaves any existing file at that location unchanged. On success a confirmation message states the file was saved. If the user cancels the Save panel nothing is written and no message is shown.",
+        "behavior": "Activating the control saves the note straight into ~/Downloads/SCRATCHPAD/, with no dialog; the file name is the date as dd-mm-yyyy followed by the note's first line in lower case with its words joined, for example 14-11-2026-apikeys.md, and every save of the note rewrites that same file. The file is written as the note text exactly as it appears in the text area, with no trailing newline added beyond the note text. The write replaces the whole file atomically so a failed write leaves any existing file at that location unchanged. On success a confirmation message states the file was saved.",
         "failureOutcome": "If the file cannot be written, the existing file at the chosen location is left unchanged and one error message states the file could not be saved.",
         "failureRecovery": "retry",
         "surface": "main",
         "acceptanceSignals": [
-          "Saving a note whose text is 'Hello' produces a file whose content is '# Scratch Pad\\n\\nHello'.",
-          "Saving an empty note produces a file whose content is '# Scratch Pad\\n\\n'.",
+          "Saving a note whose text is 'Hello' produces a file whose content is 'Hello'.",
+          "Saving an empty note produces an empty file.",
           "When the write fails, a pre-existing file at the chosen location still has its previous content.",
-          "Cancelling the Save panel writes no file and shows no message."
+          "An empty note writes no file."
         ],
         "usesPlatformNeeds": [],
         "usesTray": false,
@@ -266,7 +266,7 @@
     "productConstraints": [
       "The app holds exactly one note; there is no list of notes.",
       "The note is stored on the device only; no network access is used.",
-      "The Markdown export begins with the heading '# Scratch Pad' followed by one blank line and the note text."
+      "The Markdown export is the note text exactly, with nothing added."
     ],
     "ideaCoverage": [
       {
@@ -715,7 +715,7 @@
         "op": "replace",
         "file": "TASKS.md",
         "find": "Mount your control with slots.mount from src/main.ts.",
-        "replace": "Mount your control with slots.mount from src/main.ts. Build one button labelled \"Save as Markdown\"; this feature changes no shared state and never writes the stored note. Its content string is '# Scratch Pad', two line feeds, then store.get().draft exactly as it is (the text in the text area, which can be newer than store.get().note[0]; add no trailing newline). The dialog adapter is called with save({ defaultPath: \"scratch-pad.md\" }) and returns the chosen path or null. On success the status element reads exactly \"The file was saved.\"; on failure errors.show(\"The file could not be saved.\", repeat).",
+        "replace": "Mount your control with slots.mount from src/main.ts. Build one button labelled \"Save as Markdown\"; this feature changes no shared state and never writes the stored note. Its content string is store.get().draft exactly as it is (the text in the text area, which can be newer than store.get().note[0]; add no trailing newline). The dialog adapter is called with save({ defaultPath: \"scratch-pad.md\" }) and returns the chosen path or null. On success the status element reads exactly \"The file was saved.\"; on failure errors.show(\"The file could not be saved.\", repeat).",
         "all": false
       },
       {

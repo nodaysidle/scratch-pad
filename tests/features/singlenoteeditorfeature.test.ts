@@ -333,6 +333,35 @@ describe("SingleNoteEditorFeature", () => {
 
     expect(stored).toEqual([{ id: 7, text: "Flushed while create in flight" }])
   })
+  it("flush() writes again when typing lands during its write, so closing loses nothing", async () => {
+    const written: string[] = []
+    let release: (() => void) | null = null
+    const clock = createFakeTimers()
+    const editor = createSingleNoteEditorFeature({
+      call: async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+        if (command === "list_note") return [] as unknown as T
+        const text = (args as { input: { text: string } }).input.text
+        // The first write waits, so typing can land while it is in flight.
+        if (written.length === 0) await new Promise<void>(resolve => { release = resolve })
+        written.push(text)
+        return { id: 1 } as unknown as T
+      },
+      errors: createErrorBanner(root),
+      store: createNoteStore(),
+      timers: clock.timers,
+    })
+    await flushMicrotasks()
+
+    editor.setDraft("hello")
+    const flushed = editor.flush()
+    await flushMicrotasks()
+    editor.setDraft("hello!")
+    release!()
+
+    expect(await flushed).toBe(true)
+    expect(written).toEqual(["hello", "hello!"])
+  })
+
   it("flush() before the idle delay writes the text once and the delay then writes nothing more", async () => {
     const calls: string[] = []
     const clock = createFakeTimers()

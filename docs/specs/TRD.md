@@ -110,9 +110,9 @@ Lock the stack, project layout, interfaces, data, integrations, lifecycle, persi
 - Kind: interface
 - Feature trace: FEAT-SAVE-NOTE-AS-MARKDOWN-FILE
 - Owner: OWN-SAVE-NOTE-AS-MARKDOWN-FILE
-- Decision: Activating the control opens a Save panel where the user chooses the destination and file name; the suggested file name is the note's first line in lower case with its words joined, followed by the date as dd-mm-yyyy, for example apikeys-14-11-2026.md, or scratchpad-14-11-2026.md when the note has no usable first line. The file is written as Markdown with a level-one heading line '# Scratch Pad', one blank line, then the note text exactly as it appears in the text area, with no trailing newline added beyond the note text. The write replaces the whole file atomically so a failed write leaves any existing file at that location unchanged. On success a confirmation message states the file was saved. If the user cancels the Save panel nothing is written and no message is shown.
+- Decision: Activating the control saves the note straight into ~/Downloads/SCRATCHPAD/, with no dialog; the file name is the date as dd-mm-yyyy followed by the note's first line in lower case with its words joined, for example 14-11-2026-apikeys.md, or 14-11-2026-scratchpad.md when the note has no usable first line, and every save of the note (autosave and Ctrl+S too) rewrites that same file. The file is written as the note text exactly as it appears in the text area, with no trailing newline added beyond the note text. The write replaces the whole file atomically so a failed write leaves any existing file at that location unchanged. On success a confirmation message states the file was saved.
 - Inputs: The user activates the Save as Markdown control.
-- Outputs: The user saves the current note text to a Markdown file at a location the user chooses.
+- Outputs: The user saves the current note text to a Markdown file in ~/Downloads/SCRATCHPAD/.
 - Failure behavior: If the file cannot be written, the existing file at the chosen location is left unchanged and one error message states the file could not be saved.
 - Recovery: Preserve the last valid state, explain the failure, and allow an explicit retry of Save note as Markdown file.
 
@@ -215,7 +215,7 @@ Persistence: enabled and local-first; record collections use SQLite through a Ru
 - Kind: persistence
 - Feature trace: FEAT-SAVE-NOTE-AS-MARKDOWN-FILE
 - Owner: OWN-DATA-STORE
-- Decision: Persistence: the document location the user chooses; the app keeps no copy. A Markdown file the user chooses to save the note text to.
+- Decision: Persistence: one Markdown file per note in ~/Downloads/SCRATCHPAD/, named dd-mm-yyyy-<first line>.md and rewritten on every save; no dialog.
 - Application ID: com.scratch.pad
 - Placement: Local filesystem at the path the user chooses through tauri-plugin-dialog; Rust reads or writes that exact path and nothing else.
 - Write mode: Every write replaces the destination by renaming a temporary file in the same directory; a failed write leaves the previous file intact.

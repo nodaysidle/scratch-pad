@@ -1,0 +1,116 @@
+#pragma once
+
+#include "editorhelper.h"
+#include "filepicker.h"
+#include "notestore.h"
+
+#include <QObject>
+#include <QString>
+#include <QTimer>
+#include <QVariantList>
+#include <QVariantMap>
+
+class Backend : public QObject {
+    Q_OBJECT
+
+    Q_PROPERTY(QString currentFileName READ currentFileName NOTIFY currentFileNameChanged)
+    Q_PROPERTY(QString currentFilePath READ currentFilePath NOTIFY currentFilePathChanged)
+    Q_PROPERTY(QString saveState READ saveState NOTIFY saveStateChanged)
+    Q_PROPERTY(bool dirty READ dirty NOTIFY dirtyChanged)
+    Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorMessageChanged)
+    Q_PROPERTY(bool hasRetry READ hasRetry NOTIFY hasRetryChanged)
+    Q_PROPERTY(QString toastMessage READ toastMessage NOTIFY toastMessageChanged)
+    Q_PROPERTY(QVariantList recentNotes READ recentNotes NOTIFY recentNotesChanged)
+    Q_PROPERTY(bool autosavePaused READ autosavePaused WRITE setAutosavePaused NOTIFY autosavePausedChanged)
+
+public:
+    explicit Backend(NoteStore *store, FilePicker *picker, QObject *parent = nullptr);
+    ~Backend() override = default;
+
+    QString currentFileName() const { return m_currentFileName; }
+    QString currentFilePath() const { return m_currentFilePath; }
+    QString saveState() const { return m_saveState; }
+    bool dirty() const { return m_dirty; }
+    QString errorMessage() const { return m_errorMessage; }
+    bool hasRetry() const { return m_hasRetry; }
+    QString toastMessage() const { return m_toastMessage; }
+    QVariantList recentNotes() const { return m_recentNotes; }
+    bool autosavePaused() const { return m_autosavePaused; }
+    void setAutosavePaused(bool paused);
+
+    Q_INVOKABLE void onTextEdited(const QString &text);
+    Q_INVOKABLE bool saveNow();
+    Q_INVOKABLE void newNote();
+    Q_INVOKABLE void requestOpenExternal();
+    Q_INVOKABLE void confirmExternalReplace(const QString &content);
+    Q_INVOKABLE void openExternalPath(const QString &localPath);
+    Q_INVOKABLE void refreshRecentNotes();
+    Q_INVOKABLE void openRecentNote(const QString &fileName);
+    Q_INVOKABLE void dismissError();
+    Q_INVOKABLE void retryLastAction();
+    Q_INVOKABLE void copyAll(const QString &text);
+    Q_INVOKABLE void copyCurrentFilePath();
+
+    Q_INVOKABLE QVariantMap indentEdit(const QString &text, int selStart, int selEnd, bool outdent) const;
+    Q_INVOKABLE QVariantMap enterEdit(const QString &text, int selStart, int selEnd) const;
+    Q_INVOKABLE QVariantList findMatches(const QString &text, const QString &query, bool caseSensitive) const;
+    Q_INVOKABLE QString rawText(QObject *quickDoc) const;
+    Q_INVOKABLE void replaceUndoable(QObject *quickDoc, const QString &text);
+    Q_INVOKABLE void applyEditUndoable(QObject *quickDoc, int from, int to, const QString &replacement);
+
+signals:
+    void currentFileNameChanged();
+    void currentFilePathChanged();
+    void saveStateChanged();
+    void dirtyChanged();
+    void errorMessageChanged();
+    void hasRetryChanged();
+    void toastMessageChanged();
+    void recentNotesChanged();
+    void autosavePausedChanged();
+
+    void resetEditorRequested(const QString &text);
+    void replaceEditorRequested(const QString &text);
+    void loadExistingNoteRequested(const QString &text);
+    void confirmReplaceRequested(const QString &fileName, const QString &content);
+
+private:
+    enum class RetryAction {
+        None,
+        Save,
+        NewNote,
+        OpenRecentNote,
+        OpenExternalPath,
+        CopyCurrentFilePath,
+    };
+
+    void handleFileSelected(const QString &localPath);
+    void recomputeState();
+    void setCurrentFile(const QString &fileName, const QString &filePath);
+    void setError(const QString &message, bool canRetry, RetryAction action = RetryAction::None, const QString &arg = {});
+    void showToast(const QString &message);
+    static QVariantMap editResultToMap(const EditorHelper::EditResult &res);
+    static QString formatDateLabel(qint64 modifiedMs);
+
+    NoteStore *m_store = nullptr;
+    FilePicker *m_picker = nullptr;
+
+    QString m_currentText;
+    QString m_savedText;
+    QString m_currentFileName;
+    QString m_currentFilePath;
+    QString m_saveState = QStringLiteral("fresh");
+    bool m_dirty = false;
+
+    QString m_errorMessage;
+    bool m_hasRetry = false;
+    RetryAction m_retryAction = RetryAction::None;
+    QString m_retryArg;
+
+    QString m_toastMessage;
+    QVariantList m_recentNotes;
+    bool m_autosavePaused = false;
+
+    QTimer m_idleTimer;
+    QTimer m_toastTimer;
+};

@@ -1,0 +1,13 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="StatusBar.qml">StatusBar.qml</file>
+        <file alias="FindBar.qml">FindBar.qml</file>
+        <file alias="RecentNotesOverlay.qml">RecentNotesOverlay.qml</file>
+        <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
+        <file alias="ConfirmDialog.qml">ConfirmDialog.qml</file>
+        <file alias="ErrorBanner.qml">ErrorBanner.qml</file>
+        <file alias="icons/scratch-pad.svg">../share/scratch-pad.svg</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+    </qresource>
+</RCC>

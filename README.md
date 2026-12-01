@@ -1,143 +1,106 @@
 <div align="center">
-  <img src="app-icon.svg" width="88" alt="Scratch Pad icon">
+  <img src="share/scratch-pad.svg" width="88" alt="Scratch Pad icon">
   <h1>Scratch Pad</h1>
   <p><strong>The one note that is always open.</strong></p>
-  <p>No files, no tabs, no title bar. Press a key, type, leave. It is still there tomorrow.</p>
+  <p>No tabs, no title bar, no setup. Press a key, type, leave. Every note lands as a plain Markdown file.</p>
 
   <p>
-    <img src="https://img.shields.io/badge/Arch%20%2F%20Hyprland-Omarchy%20Native-1793D1?style=flat-square&logo=arch-linux&logoColor=white" alt="Arch / Hyprland / Omarchy">
-    <img src="https://img.shields.io/badge/Tauri-2-24C8D8?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2">
-    <img src="https://img.shields.io/badge/Storage-Local%20SQLite-232326?style=flat-square" alt="Local SQLite">
+    <img src="https://img.shields.io/badge/Arch%20%2F%20Hyprland-Omarchy%204.6-1793D1?style=flat-square&logo=arch-linux&logoColor=white" alt="Arch / Hyprland / Omarchy 4.6">
+    <img src="https://img.shields.io/badge/Qt%206-Qt%20Quick%20%2F%20C%2B%2B20-41CD52?style=flat-square&logo=qt&logoColor=white" alt="Qt 6 / Qt Quick">
+    <img src="https://img.shields.io/badge/Storage-Markdown-232326?style=flat-square" alt="Plain Markdown files">
     <img src="https://img.shields.io/badge/Network-none-232326?style=flat-square" alt="No network access">
-    <img src="https://img.shields.io/badge/version-0.2.4-555555?style=flat-square" alt="Version 0.2.4">
+    <img src="https://img.shields.io/badge/version-0.3.0-555555?style=flat-square" alt="Version 0.3.0">
   </p>
-
-  <img src="docs/screenshots/tokyo-night.png" alt="Scratch Pad showing a note in the Tokyo Night theme" width="860">
 </div>
 
 ---
 
-Most notes apps start by asking where to put the note. Scratch Pad has exactly one, and it opens straight into it with the cursor ready: the phone number someone is reading out, the command you will need again in an hour, the list for today. Every note also lands as a Markdown file in one tidy folder, `~/Downloads/SCRATCHPAD/`.
+Most note apps start by asking where to put the note. Scratch Pad opens straight into a blank canvas with the cursor ready: the phone number someone is reading out, the command you need in an hour, or today's checklist. Every note saves cleanly as a Markdown file in `~/Downloads/SCRATCHPAD/`.
 
-It is built for a tiling desktop. Hyprland draws the border and closes the window; Scratch Pad draws the text and four key hints, and nothing else.
+Built natively for Omarchy 4.6 in C++20 and Qt 6 / Qt Quick as a single fast binary. Hyprland owns the window border and titlebar; Scratch Pad draws the text, a quiet 32px status bar, and nothing else.
 
-## It wears your theme
+## Built for Omarchy 4.6
 
-Scratch Pad ships no colours of its own. It reads the active [Omarchy](https://omarchy.org) theme and your terminal's font size, and recolours the moment you switch theme, without a restart.
-
-<table>
-  <tr>
-    <td><img src="docs/screenshots/rose-pine.png" alt="The same note in the Rosé Pine theme"></td>
-    <td><img src="docs/screenshots/gruvbox.png" alt="The same note in the Gruvbox theme"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>Rosé Pine</sub></td>
-    <td align="center"><sub>Gruvbox</sub></td>
-  </tr>
-</table>
-
-Only three colours are taken from the theme (`background`, `foreground`, `accent`); borders, dim text and dialogs are mixed from them, so it works with any theme, including your own. Without Omarchy it follows the system's light or dark setting.
+- **Live theme following.** Reads `~/.local/state/omarchy/current/theme/colors.toml` (light and dark palettes, aliases, and WCAG-contrasting foregrounds) and recolors live on theme switches with zero restart. Without Omarchy it falls back to a clean dark palette (`#0e0e10` / `#e6e6e9` / `#FFD60A`).
+- **Live desktop typography and rounding.** Follows `~/.config/omarchy/shell.toml` `[font] base-size`, resolves the system monospace font via fontconfig, supports session zoom (`Ctrl+=`, `Ctrl+-`, `Ctrl+0`), and tracks Hyprland's `decoration:rounding` via its event socket (`configreloaded>>`) with no polling.
+- **Live language and RTL mirroring.** Follows `~/.config/omarchy/language` with compiled-in catalogs (`src/i18n/`) and automatic right-to-left layout mirroring.
+- **Native portal file chooser.** Opens external files through `org.freedesktop.portal.FileChooser` over D-Bus (routing directly to Omarchy's Folio chooser).
+- **Single-instance focus.** Launching `scratch-pad` while it is already running raises the existing window instead of spawning duplicates.
 
 ## What it does
 
-- **Starts fresh.** Every launch opens an empty note. Earlier notes stay saved on disk.
-- **Files every note in one folder.** Every save also writes the note to `~/Downloads/SCRATCHPAD/` as `dd-mm-yyyy-<first line>.md`, such as `01-12-2026-apikeys.md`. One file per note: it is rewritten on each save and renamed when the first line changes. `Ctrl+Shift+S` saves it there at once, with no dialog.
-- **Saves by itself.** After 10 seconds without typing, when the window loses focus, and when it closes. `Ctrl+S` saves at once. If a closing save fails, the window stays open and says so.
-- **Stays out of the way.** No header, no decorations, no settings. The bar shows the save state and four keys: `^F` find, `^O` open, `^S` save, `^⇧S` save to SCRATCHPAD.
-- **Fits any tile.** The text starts at the left edge and fills the window, from a full-screen tile down to a small floating window (360x200).
-- **Edits like an editor.** Tab and Shift+Tab indent, Enter keeps the indent and continues `-`, `1.` and `- [ ]` lists, and undo survives all of it.
-- **Finds as you type.** `Ctrl+F` starts from the selected text and jumps to the first match while you type, highlighting it in the note.
-- **Opens text files.** Load any UTF-8 text file (up to 10 MiB) into the note, and `Ctrl+Z` brings the old note back.
-- **Keeps to itself.** No network access, no account, no telemetry. Notes live in `~/.local/share/com.scratch.pad/records.sqlite3`. The open dialog runs in Rust, so the web view never sees a path on your disk.
-
-<div align="center">
-  <img src="docs/screenshots/find.png" alt="The find bar open at the bottom of the window, with the match highlighted in the note" width="860">
-</div>
-
-## Install
-
-### From the release (Linux x86_64)
-
-The prebuilt binary needs Wayland, glibc 2.39 or newer (current Arch, Fedora 40+, Ubuntu 24.04+), and two system libraries:
-
-| Distribution | Command |
-|---|---|
-| Arch | `sudo pacman -S --needed webkit2gtk-4.1 gtk3` |
-| Fedora | `sudo dnf install webkit2gtk4.1 gtk3` |
-| Debian / Ubuntu | `sudo apt install libwebkit2gtk-4.1-0 libgtk-3-0` |
-
-Then:
-
-```bash
-curl -LO https://github.com/nodaysidle/scratch-pad/releases/download/v0.2.4/scratch-pad-0.2.4-linux-x86_64.tar.gz
-curl -LO https://github.com/nodaysidle/scratch-pad/releases/download/v0.2.4/scratch-pad-0.2.4-linux-x86_64.tar.gz.sha256
-sha256sum -c scratch-pad-0.2.4-linux-x86_64.tar.gz.sha256
-tar -xzf scratch-pad-0.2.4-linux-x86_64.tar.gz
-./scratch-pad-0.2.4/install.sh
-```
-
-This puts the binary in `~/.local/bin/scratch-pad` and adds the icon and a launcher entry, so it shows up in your app launcher (on Omarchy: `Super + Space`). Nothing needs root. `./scratch-pad-0.2.4/install.sh --uninstall` removes it again and keeps your notes.
-
-It is developed and tested on Arch Linux with Hyprland (Omarchy). It should run on other Wayland desktops, where it falls back to the system's light or dark colours, but that is not tested.
-
-### From source
-
-Needs Node.js (`npm`), Rust 1.85+, and the two libraries above with their development files.
-
-```bash
-git clone https://github.com/nodaysidle/scratch-pad.git
-cd scratch-pad
-npm ci
-./scripts/package_linux.sh --install-binary
-```
-
-The previous binary is kept in `dist/rollback/`. Launching Scratch Pad again focuses the running window instead of opening a second one.
-
-> The AppImage target (`--install`) currently fails on Arch inside `linuxdeploy`; see [docs/BUILD-NOTES.md](docs/BUILD-NOTES.md).
-
-## Hyprland setup
-
-Keep the note opaque in Omarchy 4.5 (`~/.config/hypr/hyprland.lua`):
-
-```lua
-o.window({ class = "scratch-pad" }, { tag = "-default-opacity", opacity = "1.0 1.0" })
-```
-
-Optionally float it as a scratchpad:
-
-```lua
-o.window({ class = "scratch-pad" }, { tag = "+floating-window" })
-```
+- **Starts fresh.** Every launch opens an empty note ready to type on frame 1. Previous notes remain saved on disk.
+- **Files every note in `~/Downloads/SCRATCHPAD/`.** Saves as `dd-mm-yyyy-<first-line-slug>.md` (for example `01-12-2026-apikeys.md`) with atomic `0600` writes and symlink protection. Editing a note updates its file in place and renames it cleanly when the first line changes while keeping its original date prefix.
+- **Recent notes switcher (`Ctrl+P`).** Instant keyboard-navigable overlay over `~/Downloads/SCRATCHPAD/*.md` that reopens earlier notes in place without creating duplicates.
+- **Saves automatically.** Flushes after 10 seconds of idle time, when the window loses focus, and before closing. If a closing save fails, the window stays open and asks before discarding unsaved text.
+- **Edits like an editor.** `Tab` / `Shift+Tab` indent or outdent lines, `Enter` preserves indentation and continues `-`, `*`, `+`, `1.`, and `- [ ]` lists, and undo (`Ctrl+Z`) survives every edit and external file replacement.
+- **Non-focus-stealing find (`Ctrl+F`).** Replaces the status bar with a 36px find bar. Focus stays in the search field while `Enter` / `Shift+Enter` step through matches, and `Esc` or `Ctrl+Enter` closes find and places the cursor on the active match.
+- **Headless CLI for scripts and agents.** Inspect or create notes with no display:
+  - `scratch-pad list [--json]`
+  - `scratch-pad read <fileName>`
+  - `scratch-pad new [--stdin] [--json]`
+- **Local and private.** Zero network access, zero telemetry, zero database lock-in.
 
 ## Keyboard
 
 | Key | Action |
 |---|---|
-| `Ctrl+S` | Save the note now |
-| `Ctrl+Shift+S` | Save the note to `~/Downloads/SCRATCHPAD/` now |
-| `Ctrl+O` | Open a text file (replaces the note after confirmation; `Ctrl+Z` brings the old note back) |
-| `Ctrl+F` | Find in the note |
-| `Enter` / `Shift+Enter` | Next / previous match while find is open |
-| `Ctrl+Shift+C` | Copy the whole note when nothing is selected |
-| `Tab` / `Shift+Tab` | Indent / outdent the line or selection |
-| `Enter` | New line with the same indent; continues `-`, `*`, `+`, `1.` and `- [ ]` lists (Enter on an empty item ends the list) |
-| `F6` | Move focus between the note and the bar |
-| `Esc` | Close find, cancel a confirmation, or dismiss an error |
+| `Ctrl+S` | Save note now |
+| `Ctrl+Shift+S` | Save and copy the current file path |
+| `Ctrl+N` | Flush current note and start a fresh empty note |
+| `Ctrl+P` | Open or close the recent notes switcher |
+| `Ctrl+O` | Open an external UTF-8 text file via portal (replaces note after confirmation; undoable with `Ctrl+Z`) |
+| `Ctrl+F` | Open find bar (pre-fills single-line selection) |
+| `Enter` / `Shift+Enter` | Next or previous match while find is open (keeps focus in find input) |
+| `Alt+C` | Toggle case sensitivity while find is open |
+| `Super+C` / `Ctrl+C` | Copy selection, or copy the entire note when nothing is selected |
+| `Super+V` / `Ctrl+V` | Paste from clipboard |
+| `Ctrl+Shift+C` | Copy the entire note |
+| `Tab` / `Shift+Tab` | Indent or outdent the current line or selection |
+| `Enter` | Preserve indent and continue `-`, `*`, `+`, `1.`, and `- [ ]` lists (empty item exits list) |
+| `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Zoom editor font size in, out, or reset |
+| `F6` | Switch focus between editor and status bar |
+| `F1` / `Ctrl+?` | Show or hide the keyboard shortcuts overlay |
+| `Ctrl+Q` / `Ctrl+W` | Save and close window |
+| `Esc` | Unwind active dialog, overlay, find bar, or error banner and return focus to editor |
 
-## How the theme following works
+## Hyprland setup
 
-The colours come from `~/.config/omarchy/current/theme/colors.toml`: `background`, `foreground` and `accent`, plus the optional `mode`, `selection_background` / `selection`, `selection_foreground` and `red` / `color1`. Everything else is derived in `src/style.css`. The accent is used only for the caret, focus and outlines.
+Float Scratch Pad as a quick-access window in `~/.config/hypr/hyprland.lua`:
 
-Omarchy replaces the whole theme folder on a switch, so `src-tauri/src/platform/omarchy.rs` watches the folder above it and pushes an `omarchy-changed` event to the window, which keeps the last valid colours during the swap. The font size is read from your terminal's config (Ghostty, Alacritty, kitty or foot; 13px otherwise) and follows it the same way.
-
-## Development
-
-```bash
-npm run tauri dev      # run with live reload
-npm run check          # typecheck, Vitest, rustfmt, clippy, Cargo tests
+```lua
+o.window({ class = "scratch-pad" }, { tag = "+floating-window" })
 ```
 
-- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): repo layout, test status and project rules
-- [docs/BUILD-NOTES.md](docs/BUILD-NOTES.md) and [docs/BUILD-REPORT.md](docs/BUILD-REPORT.md): packaging details
-- [docs/specs/](docs/specs/): the original specification (`PRD`, `ARD`, `TRD`, `TASKS`)
-- [docs/plans/](docs/plans/): the improvement plans, one per change
+Bind a launcher key in Hyprland to `scratch-pad` to open or focus it from anywhere.
+
+## Build, test, and install
+
+### Dependencies (Arch Linux / Omarchy)
+
+```bash
+sudo pacman -S --needed base-devel cmake qt6-base qt6-declarative qt6-svg qt6-wayland xdg-desktop-portal
+```
+
+### Build and test
+
+```bash
+./bin/build
+./bin/test -V
+```
+
+`bin/test` runs the full Qt Test suite offscreen (`QT_QPA_PLATFORM=offscreen`), covering theme parsing, note storage, editor helpers, i18n catalog completeness, and real QML window interaction with zero QML warnings.
+
+### Install locally
+
+```bash
+./scripts/install.sh
+```
+
+Or install directly with CMake:
+
+```bash
+cmake --install build --prefix ~/.local
+```
+
+This installs `~/.local/bin/scratch-pad`, the `.desktop` entry, and the SVG icon so Scratch Pad appears in the Omarchy app launcher (`Super + Space`). Run `./scripts/install.sh --uninstall` to remove the local install while keeping your notes in `~/Downloads/SCRATCHPAD/`.

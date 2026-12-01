@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Scratch Pad
+Comment=Fast, focused scratch pad that saves as you type
+Exec=scratch-pad %f
+Icon=scratch-pad
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/markdown;
+StartupWMClass=scratch-pad

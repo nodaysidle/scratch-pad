@@ -1,0 +1,9 @@
+#!/bin/bash
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+CMAKE=/usr/bin/cmake
+[ -x "$CMAKE" ] || CMAKE=cmake
+
+"$CMAKE" -S "$root" -B "$root/build" -DCMAKE_BUILD_TYPE=Release >/dev/null
+"$CMAKE" --build "$root/build" -j"$(nproc)"

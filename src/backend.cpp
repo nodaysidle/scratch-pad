@@ -4,14 +4,29 @@
 #include <QDate>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QQuickTextDocument>
+
+#include <cerrno>
+#include <cstring>
+#include <sys/stat.h>
 
 namespace {
 
 constexpr int kIdleAutosaveMs = 10000;
 constexpr int kToastDurationMs = 2000;
+
+QString expandUserPath(const QString &raw) {
+    if (raw == QStringLiteral("~")) {
+        return QDir::homePath();
+    }
+    if (raw.startsWith(QStringLiteral("~/"))) {
+        return QDir::homePath() + raw.mid(1);
+    }
+    return raw;
+}
 
 } // namespace
 
@@ -42,6 +57,20 @@ Backend::Backend(NoteStore *store, FilePicker *picker, QObject *parent)
             setError(errorMsg.isEmpty() ? tr("Failed to open file picker") : errorMsg, false);
         });
     }
+}
+
+QString Backend::currentFileName() const {
+    if (!m_externalFilePath.isEmpty()) {
+        return QFileInfo(m_externalFilePath).fileName();
+    }
+    return m_currentFileName;
+}
+
+QString Backend::currentFilePath() const {
+    if (!m_externalFilePath.isEmpty()) {
+        return m_externalFilePath;
+    }
+    return m_currentFilePath;
 }
 
 void Backend::setAutosavePaused(bool paused) {
@@ -82,6 +111,25 @@ bool Backend::saveNow() {
     }
 
     if (!m_dirty) {
+        return true;
+    }
+
+    if (!m_externalFilePath.isEmpty()) {
+        const NoteStore::SaveResult result = m_store->saveExternalFile(m_externalFilePath, m_currentText);
+        if (!result.ok) {
+            const QString msg = result.error.isEmpty() ? tr("Failed to save note") : result.error;
+            setError(msg, true, RetryAction::Save);
+            return false;
+        }
+
+        dismissError();
+        setExternalFile(result.filePath, true);
+        m_savedText = m_currentText;
+        recomputeState();
+
+        if (!result.fileName.isEmpty()) {
+            showToast(tr("Saved %1").arg(result.fileName));
+        }
         return true;
     }
 
@@ -142,6 +190,87 @@ void Backend::confirmExternalReplace(const QString &content) {
 
 void Backend::openExternalPath(const QString &localPath) {
     handleFileSelected(localPath);
+}
+
+void Backend::openFilePath(const QString &localPath) {
+    if (!m_store) {
+        setError(tr("Note storage is unavailable"), false);
+        return;
+    }
+
+    const QString trimmed = localPath.trimmed();
+    if (trimmed.isEmpty()) {
+        setError(tr("No file path provided"), false);
+        return;
+    }
+
+    const QString expanded = expandUserPath(trimmed);
+    if (expanded.endsWith(QLatin1Char('/')) ||
+        expanded == QStringLiteral(".") ||
+        expanded == QStringLiteral("..") ||
+        expanded.endsWith(QStringLiteral("/.")) ||
+        expanded.endsWith(QStringLiteral("/.."))) {
+        setError(tr("Selected path is not a regular file"), false);
+        return;
+    }
+
+    if (m_dirty) {
+        if (!saveNow()) {
+            setError(m_errorMessage.isEmpty() ? tr("Failed to save note") : m_errorMessage,
+                     true,
+                     RetryAction::OpenFilePath,
+                     localPath);
+            return;
+        }
+    }
+
+    const QString absPath = QDir::cleanPath(QFileInfo(expanded).absoluteFilePath());
+    const QFileInfo fi(absPath);
+    const QString fileName = fi.fileName();
+    if (fileName.isEmpty() || fileName == QStringLiteral(".") || fileName == QStringLiteral("..")) {
+        setError(tr("Selected path is not a regular file"), false);
+        return;
+    }
+
+    const QByteArray pathBytes = QFile::encodeName(absPath);
+    struct stat st {};
+    const bool exists = (::lstat(pathBytes.constData(), &st) == 0);
+    if (!exists && errno != ENOENT) {
+        const int err = errno;
+        setError(tr("Cannot open file: %1").arg(QString::fromLocal8Bit(std::strerror(err))),
+                 true,
+                 RetryAction::OpenFilePath,
+                 localPath);
+        return;
+    }
+
+    const QString scratchDir = QDir::cleanPath(m_store->scratchDir());
+    const QString parentDir = QDir::cleanPath(fi.absolutePath());
+    if (exists && S_ISREG(st.st_mode) && parentDir == scratchDir && NoteStore::isValidNoteFileName(fileName)) {
+        openRecentNote(fileName);
+        return;
+    }
+
+    QString text;
+    if (exists) {
+        const NoteStore::ReadResult result = m_store->readExternalFile(absPath);
+        if (!result.ok) {
+            const QString msg = result.error.isEmpty() ? tr("Failed to open file") : result.error;
+            setError(msg, true, RetryAction::OpenFilePath, localPath);
+            return;
+        }
+        text = result.text;
+    }
+
+    m_idleTimer.stop();
+    dismissError();
+
+    setExternalFile(absPath, exists);
+    m_currentText = text;
+    m_savedText = text;
+    recomputeState();
+
+    emit loadExistingNoteRequested(text);
 }
 
 void Backend::handleFileSelected(const QString &localPath) {
@@ -264,6 +393,9 @@ void Backend::retryLastAction() {
     case RetryAction::OpenExternalPath:
         openExternalPath(arg);
         break;
+    case RetryAction::OpenFilePath:
+        openFilePath(arg);
+        break;
     case RetryAction::CopyCurrentFilePath:
         copyCurrentFilePath();
         break;
@@ -299,7 +431,8 @@ void Backend::copyCurrentFilePath() {
         }
     }
 
-    if (m_currentFilePath.isEmpty()) {
+    const QString path = currentFilePath();
+    if (path.isEmpty()) {
         showToast(tr("Nothing to save"));
         return;
     }
@@ -310,7 +443,7 @@ void Backend::copyCurrentFilePath() {
         return;
     }
 
-    clipboard->setText(m_currentFilePath);
+    clipboard->setText(path);
     showToast(tr("Path copied"));
 }
 
@@ -342,14 +475,17 @@ void Backend::applyEditUndoable(QObject *quickDoc, int from, int to, const QStri
 }
 
 void Backend::recomputeState() {
-    const bool newDirty = m_currentFileName.isEmpty()
-                              ? !m_currentText.isEmpty()
-                              : (m_currentText != m_savedText);
+    const bool hasSavedBackingFile = !m_externalFilePath.isEmpty()
+                                         ? m_externalFileExists
+                                         : !m_currentFileName.isEmpty();
+    const bool newDirty = hasSavedBackingFile
+                              ? (m_currentText != m_savedText)
+                              : !m_currentText.isEmpty();
 
     QString newSaveState;
     if (newDirty) {
         newSaveState = QStringLiteral("unsaved");
-    } else if (m_currentFileName.isEmpty()) {
+    } else if (!hasSavedBackingFile) {
         newSaveState = QStringLiteral("fresh");
     } else {
         newSaveState = QStringLiteral("saved");
@@ -366,12 +502,35 @@ void Backend::recomputeState() {
 }
 
 void Backend::setCurrentFile(const QString &fileName, const QString &filePath) {
-    if (m_currentFileName != fileName) {
-        m_currentFileName = fileName;
+    const QString oldName = currentFileName();
+    const QString oldPath = currentFilePath();
+
+    m_externalFilePath.clear();
+    m_externalFileExists = false;
+    m_currentFileName = fileName;
+    m_currentFilePath = filePath;
+
+    if (currentFileName() != oldName) {
         emit currentFileNameChanged();
     }
-    if (m_currentFilePath != filePath) {
-        m_currentFilePath = filePath;
+    if (currentFilePath() != oldPath) {
+        emit currentFilePathChanged();
+    }
+}
+
+void Backend::setExternalFile(const QString &filePath, bool exists) {
+    const QString oldName = currentFileName();
+    const QString oldPath = currentFilePath();
+
+    m_currentFileName.clear();
+    m_currentFilePath.clear();
+    m_externalFilePath = filePath;
+    m_externalFileExists = exists;
+
+    if (currentFileName() != oldName) {
+        emit currentFileNameChanged();
+    }
+    if (currentFilePath() != oldPath) {
         emit currentFilePathChanged();
     }
 }

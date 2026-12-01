@@ -45,7 +45,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("scratch-pad"));
     app.setApplicationDisplayName(QStringLiteral("Scratch Pad"));
-    app.setApplicationVersion(QStringLiteral("0.3.0"));
+    app.setApplicationVersion(QStringLiteral("0.3.1"));
 
     // Matches the window to scratch-pad.desktop so the compositor (Wayland
     // app_id) and launcher resolve the installed icon.
@@ -91,12 +91,12 @@ int main(int argc, char *argv[]) {
                              window->requestActivate();
                          }
                          if (!filePath.isEmpty())
-                             backend.openExternalPath(filePath);
+                             backend.openFilePath(filePath);
                      });
 
     if (!initialFilePath.isEmpty()) {
         QTimer::singleShot(0, &app, [&backend, initialFilePath] {
-            backend.openExternalPath(initialFilePath);
+            backend.openFilePath(initialFilePath);
         });
     }
 

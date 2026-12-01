@@ -9,7 +9,7 @@
     <img src="https://img.shields.io/badge/Qt%206-Qt%20Quick%20%2F%20C%2B%2B20-41CD52?style=flat-square&logo=qt&logoColor=white" alt="Qt 6 / Qt Quick">
     <img src="https://img.shields.io/badge/Storage-Markdown-232326?style=flat-square" alt="Plain Markdown files">
     <img src="https://img.shields.io/badge/Network-none-232326?style=flat-square" alt="No network access">
-    <img src="https://img.shields.io/badge/version-0.3.0-555555?style=flat-square" alt="Version 0.3.0">
+    <img src="https://img.shields.io/badge/version-0.3.1-555555?style=flat-square" alt="Version 0.3.1">
   </p>
 </div>
 

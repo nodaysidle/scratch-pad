@@ -499,6 +499,120 @@ private slots:
         QTRY_COMPARE(filterInput->property("text").toString(), QStringLiteral("proj"));
         QCOMPARE(editor->property("text").toString(), QStringLiteral("Editor note content"));
     }
+
+    void openFilePathInPlaceEditingAndScratchpadReturn() {
+        UiHarness h;
+        QVERIFY(h.init());
+
+        QQuickItem *editor = h.findItem(QStringLiteral("editor"));
+        QObject *confirmDialog = h.findObj(QStringLiteral("confirmDialog"));
+        QVERIFY(editor && confirmDialog);
+
+        // 1. Existing external file opens cleanly and saves back in-place without writing to SCRATCHPAD.
+        const QString extDir = h.tmpDir.filePath(QStringLiteral("notes"));
+        QVERIFY(QDir().mkpath(extDir));
+        const QString existingExt = QDir(extDir).filePath(QStringLiteral("2026-12-01-meeting.md"));
+        {
+            QFile f(existingExt);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write("# Meeting Notes\nInitial line");
+        }
+
+        h.backend->openFilePath(existingExt);
+        QCOMPARE(confirmDialog->property("opened").toBool(), false);
+        QCOMPARE(h.backend->currentFileName(), QStringLiteral("2026-12-01-meeting.md"));
+        QCOMPARE(h.backend->currentFilePath(), existingExt);
+        QCOMPARE(h.backend->saveState(), QStringLiteral("saved"));
+        QCOMPARE(h.backend->dirty(), false);
+        QCOMPARE(editor->property("text").toString(), QStringLiteral("# Meeting Notes\nInitial line"));
+
+        editor->forceActiveFocus();
+        QTRY_VERIFY(editor->hasActiveFocus());
+        editor->setProperty("cursorPosition", editor->property("length").toInt());
+        typeText(h.window, QStringLiteral("\nSecond line"));
+        QTRY_COMPARE(h.backend->dirty(), true);
+        QCOMPARE(h.backend->saveState(), QStringLiteral("unsaved"));
+        QVERIFY(h.backend->saveNow());
+
+        QCOMPARE(h.backend->dirty(), false);
+        QCOMPARE(h.backend->saveState(), QStringLiteral("saved"));
+        QCOMPARE(h.backend->currentFileName(), QStringLiteral("2026-12-01-meeting.md"));
+        QCOMPARE(h.backend->currentFilePath(), existingExt);
+        QCOMPARE(h.backend->toastMessage(), QStringLiteral("Saved 2026-12-01-meeting.md"));
+        {
+            QFile f(existingExt);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), QByteArray("# Meeting Notes\nInitial line\nSecond line"));
+        }
+        QVERIFY(!QFileInfo::exists(h.store->scratchDir()));
+
+        // 2. Non-existent path opens empty ("fresh") without error and creates exact file on save.
+        const QString dailyPath = h.tmpDir.filePath(QStringLiteral("daily-notes/2026-12-01.md"));
+        h.backend->openFilePath(dailyPath);
+        QCOMPARE(confirmDialog->property("opened").toBool(), false);
+        QCOMPARE(h.backend->errorMessage(), QString{});
+        QCOMPARE(h.backend->currentFileName(), QStringLiteral("2026-12-01.md"));
+        QCOMPARE(h.backend->currentFilePath(), dailyPath);
+        QCOMPARE(h.backend->saveState(), QStringLiteral("fresh"));
+        QCOMPARE(h.backend->dirty(), false);
+        QCOMPARE(editor->property("text").toString(), QString{});
+
+        // Saving untouched brand-new non-existent file does not create it on disk.
+        QVERIFY(h.backend->saveNow());
+        QVERIFY(!QFileInfo::exists(dailyPath));
+
+        editor->forceActiveFocus();
+        QTRY_VERIFY(editor->hasActiveFocus());
+        typeText(h.window, QStringLiteral("# Daily\nShipped"));
+        QTRY_COMPARE(h.backend->dirty(), true);
+        QVERIFY(h.backend->saveNow());
+
+        QCOMPARE(h.backend->saveState(), QStringLiteral("saved"));
+        QVERIFY(QFileInfo::exists(dailyPath));
+        {
+            QFile f(dailyPath);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QCOMPARE(f.readAll(), QByteArray("# Daily\nShipped"));
+        }
+        QVERIFY(!QFileInfo::exists(h.store->scratchDir()));
+
+        // 3. newNote() returns cleanly to SCRATCHPAD mode.
+        h.backend->newNote();
+        QCOMPARE(h.backend->currentFileName(), QString{});
+        QCOMPARE(h.backend->currentFilePath(), QString{});
+        QCOMPARE(h.backend->saveState(), QStringLiteral("fresh"));
+        QCOMPARE(editor->property("text").toString(), QString{});
+
+        // 4. Opening external file while a dirty scratch note is active auto-saves the scratch note
+        // first and switches without showing confirmDialog.
+        editor->forceActiveFocus();
+        QTRY_VERIFY(editor->hasActiveFocus());
+        typeText(h.window, QStringLiteral("Dirty Scratch Draft\nSaved before switch"));
+        QTRY_COMPARE(h.backend->dirty(), true);
+
+        h.backend->openFilePath(existingExt);
+        QCOMPARE(confirmDialog->property("opened").toBool(), false);
+        QCOMPARE(h.backend->currentFilePath(), existingExt);
+        QCOMPARE(editor->property("text").toString(), QStringLiteral("# Meeting Notes\nInitial line\nSecond line"));
+
+        const QStringList scratchFiles = QDir(h.store->scratchDir()).entryList({QStringLiteral("*.md")}, QDir::Files);
+        QCOMPARE(scratchFiles.size(), 1);
+        QVERIFY(scratchFiles.constFirst().endsWith(QStringLiteral("-dirty-scratch-draft.md")));
+
+        // 5. Opening a file already inside SCRATCHPAD via openFilePath delegates to in-place scratchpad mode.
+        const QString scratchNotePath = QDir(h.store->scratchDir()).filePath(scratchFiles.constFirst());
+        h.backend->openFilePath(scratchNotePath);
+        QCOMPARE(h.backend->currentFileName(), scratchFiles.constFirst());
+        QCOMPARE(h.backend->currentFilePath(), scratchNotePath);
+        QCOMPARE(h.backend->saveState(), QStringLiteral("saved"));
+        editor->forceActiveFocus();
+        QTRY_VERIFY(editor->hasActiveFocus());
+        editor->setProperty("cursorPosition", editor->property("length").toInt());
+        typeText(h.window, QStringLiteral("\nMore"));
+        QTRY_COMPARE(h.backend->dirty(), true);
+        QVERIFY(h.backend->saveNow());
+        QCOMPARE(QDir(h.store->scratchDir()).entryList({QStringLiteral("*.md")}, QDir::Files), scratchFiles);
+    }
 };
 
 QTEST_MAIN(UiTests)

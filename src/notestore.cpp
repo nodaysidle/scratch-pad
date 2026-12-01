@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QMutexLocker>
 #include <QRandomGenerator>
 #include <QRegularExpression>
@@ -435,6 +436,115 @@ void extractTitleAndSnippet(const QString &preview,
     }
 }
 
+// Atomically writes payload to targetFileName inside dirFd with mode 0600,
+// refusing symlinks and non-regular files.
+bool atomicWriteFileInDir(int dirFd,
+                          const QByteArray &targetBytes,
+                          const QByteArray &payload,
+                          QString *outError) {
+    QByteArray tempNameBytes;
+    FdGuard tmpFd;
+    const qint64 pid = static_cast<qint64>(::getpid());
+    for (int attempt = 0; attempt < 64; ++attempt) {
+        const quint64 randVal = QRandomGenerator::global()->generate64();
+        const QString tempName = QStringLiteral(".scratchpad-tmp-%1-%2.tmp")
+                                     .arg(pid)
+                                     .arg(randVal, 16, 16, QLatin1Char('0'));
+        tempNameBytes = QFile::encodeName(tempName);
+        const int fd = ::openat(dirFd,
+                                tempNameBytes.constData(),
+                                O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                                0600);
+        if (fd >= 0) {
+            tmpFd.reset(fd);
+            break;
+        }
+        if (errno != EEXIST) {
+            if (outError) {
+                *outError = QStringLiteral("Failed to create temporary file: %1").arg(errnoString(errno));
+            }
+            return false;
+        }
+    }
+    if (tmpFd.fd < 0) {
+        if (outError) {
+            *outError = QStringLiteral("Failed to allocate unique temporary file");
+        }
+        return false;
+    }
+
+    auto cleanupTemp = [&]() {
+        tmpFd.reset();
+        if (!tempNameBytes.isEmpty()) {
+            ::unlinkat(dirFd, tempNameBytes.constData(), 0);
+        }
+    };
+
+    // Guarantee 0600 regardless of process umask.
+    (void)::fchmod(tmpFd.fd, 0600);
+
+    QString writeError;
+    if (!writeAll(tmpFd.fd, payload, &writeError)) {
+        cleanupTemp();
+        if (outError) {
+            *outError = writeError;
+        }
+        return false;
+    }
+
+    if (::fsync(tmpFd.fd) != 0) {
+        const int err = errno;
+        cleanupTemp();
+        if (outError) {
+            *outError = QStringLiteral("Failed to sync note to disk: %1").arg(errnoString(err));
+        }
+        return false;
+    }
+
+    if (::close(tmpFd.release()) != 0) {
+        const int err = errno;
+        cleanupTemp();
+        if (outError) {
+            *outError = QStringLiteral("Failed to close note file: %1").arg(errnoString(err));
+        }
+        return false;
+    }
+
+    // Re-verify target right before rename to defend against symlinks.
+    {
+        struct stat st {};
+        if (::fstatat(dirFd, targetBytes.constData(), &st, AT_SYMLINK_NOFOLLOW) == 0) {
+            if (S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode)) {
+                cleanupTemp();
+                if (outError) {
+                    *outError = QStringLiteral("Refusing to overwrite symbolic link or non-regular file");
+                }
+                return false;
+            }
+        } else if (errno != ENOENT) {
+            const int err = errno;
+            cleanupTemp();
+            if (outError) {
+                *outError = QStringLiteral("Failed to verify target file: %1").arg(errnoString(err));
+            }
+            return false;
+        }
+    }
+
+    if (::renameat(dirFd, tempNameBytes.constData(), dirFd, targetBytes.constData()) != 0) {
+        const int err = errno;
+        cleanupTemp();
+        if (outError) {
+            *outError = QStringLiteral("Failed to replace note file: %1").arg(errnoString(err));
+        }
+        return false;
+    }
+
+    // Best-effort parent directory fsync for durability.
+    (void)::fsync(dirFd);
+    return true;
+}
+
 } // namespace
 
 NoteStore::NoteStore(const QString &scratchDir, QObject *parent)
@@ -603,84 +713,10 @@ NoteStore::SaveResult NoteStore::saveNote(const QString &text,
         }
     }
 
-    // Create atomic temporary file inside scratchDir with mode 0600, never following symlinks.
-    QByteArray tempNameBytes;
-    FdGuard tmpFd;
-    const qint64 pid = static_cast<qint64>(::getpid());
-    for (int attempt = 0; attempt < 64; ++attempt) {
-        const quint64 randVal = QRandomGenerator::global()->generate64();
-        const QString tempName = QStringLiteral(".scratchpad-tmp-%1-%2.tmp")
-                                     .arg(pid)
-                                     .arg(randVal, 16, 16, QLatin1Char('0'));
-        tempNameBytes = QFile::encodeName(tempName);
-        const int fd = ::openat(dirFd.fd,
-                                tempNameBytes.constData(),
-                                O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
-                                0600);
-        if (fd >= 0) {
-            tmpFd.reset(fd);
-            break;
-        }
-        if (errno != EEXIST) {
-            return {false, {}, {}, QStringLiteral("Failed to create temporary file: %1").arg(errnoString(errno))};
-        }
-    }
-    if (tmpFd.fd < 0) {
-        return {false, {}, {}, QStringLiteral("Failed to allocate unique temporary file")};
-    }
-
-    auto cleanupTemp = [&]() {
-        tmpFd.reset();
-        if (!tempNameBytes.isEmpty()) {
-            ::unlinkat(dirFd.fd, tempNameBytes.constData(), 0);
-        }
-    };
-
-    // Guarantee 0600 regardless of process umask.
-    (void)::fchmod(tmpFd.fd, 0600);
-
-    const QByteArray payload = text.toUtf8();
     QString writeError;
-    if (!writeAll(tmpFd.fd, payload, &writeError)) {
-        cleanupTemp();
+    if (!atomicWriteFileInDir(dirFd.fd, targetBytes, text.toUtf8(), &writeError)) {
         return {false, {}, {}, writeError};
     }
-
-    if (::fsync(tmpFd.fd) != 0) {
-        const int err = errno;
-        cleanupTemp();
-        return {false, {}, {}, QStringLiteral("Failed to sync note to disk: %1").arg(errnoString(err))};
-    }
-
-    if (::close(tmpFd.release()) != 0) {
-        const int err = errno;
-        cleanupTemp();
-        return {false, {}, {}, QStringLiteral("Failed to close note file: %1").arg(errnoString(err))};
-    }
-
-    // Re-verify target right before rename to defend against symlinks.
-    {
-        struct stat st {};
-        if (::fstatat(dirFd.fd, targetBytes.constData(), &st, AT_SYMLINK_NOFOLLOW) == 0) {
-            if (S_ISLNK(st.st_mode) || !S_ISREG(st.st_mode)) {
-                cleanupTemp();
-                return {false, {}, {}, QStringLiteral("Refusing to overwrite symbolic link or non-regular file")};
-            }
-        } else if (errno != ENOENT) {
-            const int err = errno;
-            cleanupTemp();
-            return {false, {}, {}, QStringLiteral("Failed to verify target file: %1").arg(errnoString(err))};
-        }
-    }
-
-    if (::renameat(dirFd.fd, tempNameBytes.constData(), dirFd.fd, targetBytes.constData()) != 0) {
-        const int err = errno;
-        cleanupTemp();
-        return {false, {}, {}, QStringLiteral("Failed to replace note file: %1").arg(errnoString(err))};
-    }
-
-    // Best-effort parent directory fsync for durability.
-    (void)::fsync(dirFd.fd);
 
     // Safe rename cleanup: remove old file only after new target is durable and
     // only after verifying the old entry is a regular file (never a symlink).
@@ -696,6 +732,65 @@ NoteStore::SaveResult NoteStore::saveNote(const QString &text,
 
     const QString fullPath = QDir(m_scratchDir).filePath(targetFileName);
     return {true, targetFileName, fullPath, {}};
+}
+
+NoteStore::SaveResult NoteStore::saveExternalFile(const QString &localPath, const QString &text) {
+    if (localPath.trimmed().isEmpty()) {
+        return {false, {}, {}, QStringLiteral("No file path provided")};
+    }
+
+    const QString expanded = expandUserDir(localPath);
+    if (expanded.isEmpty() ||
+        expanded.endsWith(QLatin1Char('/')) ||
+        expanded == QStringLiteral(".") ||
+        expanded == QStringLiteral("..") ||
+        expanded.endsWith(QStringLiteral("/.")) ||
+        expanded.endsWith(QStringLiteral("/.."))) {
+        return {false, {}, {}, QStringLiteral("Target path is a directory")};
+    }
+
+    const QString absPath = QDir::cleanPath(QFileInfo(expanded).absoluteFilePath());
+    const int slash = absPath.lastIndexOf(QLatin1Char('/'));
+    if (slash < 0) {
+        return {false, {}, {}, QStringLiteral("Invalid target file path")};
+    }
+
+    const QString parentDir = (slash == 0) ? QStringLiteral("/") : absPath.left(slash);
+    const QString fileName = absPath.mid(slash + 1);
+    if (fileName.isEmpty() || fileName == QStringLiteral(".") || fileName == QStringLiteral("..")) {
+        return {false, {}, {}, QStringLiteral("Target path is a directory")};
+    }
+
+    QMutexLocker locker(&m_mutex);
+
+    QString dirError;
+    FdGuard dirFd(ensureAndOpenRealDir(parentDir, &dirError));
+    if (dirFd.fd < 0) {
+        return {false, {}, {}, dirError};
+    }
+
+    const QByteArray targetBytes = QFile::encodeName(fileName);
+    struct stat st {};
+    if (::fstatat(dirFd.fd, targetBytes.constData(), &st, AT_SYMLINK_NOFOLLOW) == 0) {
+        if (S_ISLNK(st.st_mode)) {
+            return {false, {}, {}, QStringLiteral("Refusing to write through symbolic link")};
+        }
+        if (S_ISDIR(st.st_mode)) {
+            return {false, {}, {}, QStringLiteral("Target path is a directory")};
+        }
+        if (!S_ISREG(st.st_mode)) {
+            return {false, {}, {}, QStringLiteral("Target path is not a regular file")};
+        }
+    } else if (errno != ENOENT) {
+        return {false, {}, {}, QStringLiteral("Failed to inspect target file: %1").arg(errnoString(errno))};
+    }
+
+    QString writeError;
+    if (!atomicWriteFileInDir(dirFd.fd, targetBytes, text.toUtf8(), &writeError)) {
+        return {false, {}, {}, writeError};
+    }
+
+    return {true, fileName, absPath, {}};
 }
 
 QList<NoteStore::RecentNote> NoteStore::listRecentNotes() const {

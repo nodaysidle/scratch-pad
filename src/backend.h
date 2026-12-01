@@ -27,8 +27,8 @@ public:
     explicit Backend(NoteStore *store, FilePicker *picker, QObject *parent = nullptr);
     ~Backend() override = default;
 
-    QString currentFileName() const { return m_currentFileName; }
-    QString currentFilePath() const { return m_currentFilePath; }
+    QString currentFileName() const;
+    QString currentFilePath() const;
     QString saveState() const { return m_saveState; }
     bool dirty() const { return m_dirty; }
     QString errorMessage() const { return m_errorMessage; }
@@ -44,6 +44,7 @@ public:
     Q_INVOKABLE void requestOpenExternal();
     Q_INVOKABLE void confirmExternalReplace(const QString &content);
     Q_INVOKABLE void openExternalPath(const QString &localPath);
+    Q_INVOKABLE void openFilePath(const QString &localPath);
     Q_INVOKABLE void refreshRecentNotes();
     Q_INVOKABLE void openRecentNote(const QString &fileName);
     Q_INVOKABLE void dismissError();
@@ -81,12 +82,14 @@ private:
         NewNote,
         OpenRecentNote,
         OpenExternalPath,
+        OpenFilePath,
         CopyCurrentFilePath,
     };
 
     void handleFileSelected(const QString &localPath);
     void recomputeState();
     void setCurrentFile(const QString &fileName, const QString &filePath);
+    void setExternalFile(const QString &filePath, bool exists);
     void setError(const QString &message, bool canRetry, RetryAction action = RetryAction::None, const QString &arg = {});
     void showToast(const QString &message);
     static QVariantMap editResultToMap(const EditorHelper::EditResult &res);
@@ -99,6 +102,8 @@ private:
     QString m_savedText;
     QString m_currentFileName;
     QString m_currentFilePath;
+    QString m_externalFilePath;
+    bool m_externalFileExists = false;
     QString m_saveState = QStringLiteral("fresh");
     bool m_dirty = false;
 

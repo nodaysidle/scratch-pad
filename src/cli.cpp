@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr auto kVersion = "0.3.0";
+constexpr auto kVersion = "0.3.1";
 
 void writeOut(const QByteArray &data) {
     if (!data.isEmpty())
@@ -29,7 +29,7 @@ void writeErr(const QString &message) {
 
 void printHelp() {
     const QByteArray help =
-        "Scratch Pad " "0.3.0" "\n"
+        "Scratch Pad " "0.3.1" "\n"
         "\n"
         "Usage:\n"
         "  scratch-pad [file]                 Open the scratch pad (or load a file)\n"

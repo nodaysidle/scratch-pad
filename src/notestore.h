@@ -43,6 +43,7 @@ public:
     SaveResult saveNote(const QString &text,
                         const QString &currentFileName,
                         const QDate &today = QDate::currentDate());
+    SaveResult saveExternalFile(const QString &localPath, const QString &text);
 
     QList<RecentNote> listRecentNotes() const;
     ReadResult readNoteFile(const QString &fileName) const;

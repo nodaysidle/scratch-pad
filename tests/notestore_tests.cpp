@@ -312,6 +312,75 @@ private slots:
         QVERIFY(!store.readNoteFile(symName).ok);
         QVERIFY(!store.readExternalFile(symPath).ok);
     }
+
+    void saveExternalFileAtomicPermissionsAndSymlinkRefusal() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString scratchDir = dir.filePath(QStringLiteral("SCRATCHPAD"));
+        NoteStore store(scratchDir);
+
+        // Reject empty and directory paths.
+        QVERIFY(!store.saveExternalFile(QString{}, QStringLiteral("x")).ok);
+        QVERIFY(!store.saveExternalFile(QStringLiteral("   "), QStringLiteral("x")).ok);
+        QVERIFY(!store.saveExternalFile(dir.path(), QStringLiteral("x")).ok);
+        QVERIFY(!store.saveExternalFile(dir.filePath(QStringLiteral("sub/")), QStringLiteral("x")).ok);
+
+        // Creates missing nested parent directories (0700) and writes exact filename atomically (0600)
+        // without touching scratchDir.
+        const QString nestedParent = dir.filePath(QStringLiteral("notes/2026"));
+        const QString exactTarget = QDir(nestedParent).filePath(QStringLiteral("2026-12-01-Daily_Note.md"));
+        const auto saved = store.saveExternalFile(exactTarget, QStringLiteral("# Completely Different Heading\nBody"));
+        QVERIFY2(saved.ok, qPrintable(saved.error));
+        QCOMPARE(saved.fileName, QStringLiteral("2026-12-01-Daily_Note.md"));
+        QCOMPARE(saved.filePath, exactTarget);
+        QVERIFY(!QFileInfo::exists(scratchDir));
+
+        struct stat dirSt {};
+        QCOMPARE(::lstat(QFile::encodeName(nestedParent).constData(), &dirSt), 0);
+        QVERIFY(S_ISDIR(dirSt.st_mode));
+        QCOMPARE(dirSt.st_mode & 0777, mode_t(0700));
+
+        struct stat fileSt {};
+        QCOMPARE(::lstat(QFile::encodeName(exactTarget).constData(), &fileSt), 0);
+        QVERIFY(S_ISREG(fileSt.st_mode));
+        QCOMPARE(fileSt.st_mode & 0777, mode_t(0600));
+        QCOMPARE(readRawFile(exactTarget), QByteArray("# Completely Different Heading\nBody"));
+
+        // No leftover temp files in parent directory.
+        const QStringList entries = QDir(nestedParent).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot);
+        QCOMPARE(entries, QStringList{QStringLiteral("2026-12-01-Daily_Note.md")});
+
+        // Overwriting in-place preserves exact filename and allows clearing to empty text.
+        const auto cleared = store.saveExternalFile(exactTarget, QString{});
+        QVERIFY2(cleared.ok, qPrintable(cleared.error));
+        QCOMPARE(cleared.filePath, exactTarget);
+        QCOMPARE(readRawFile(exactTarget), QByteArray());
+
+        // Refuses symlink target (both live and dangling).
+        const QString victim = dir.filePath(QStringLiteral("victim.md"));
+        QVERIFY(writeRawFile(victim, "KEEP"));
+        const QString symTarget = dir.filePath(QStringLiteral("link-target.md"));
+        QCOMPARE(::symlink(QFile::encodeName(victim).constData(),
+                           QFile::encodeName(symTarget).constData()), 0);
+        QVERIFY(!store.saveExternalFile(symTarget, QStringLiteral("OVERWRITE")).ok);
+        QCOMPARE(readRawFile(victim), QByteArray("KEEP"));
+
+        const QString missingVictim = dir.filePath(QStringLiteral("never-created.md"));
+        const QString danglingTarget = dir.filePath(QStringLiteral("dangling-target.md"));
+        QCOMPARE(::symlink(QFile::encodeName(missingVictim).constData(),
+                           QFile::encodeName(danglingTarget).constData()), 0);
+        QVERIFY(!store.saveExternalFile(danglingTarget, QStringLiteral("NOPE")).ok);
+        QVERIFY(!QFileInfo::exists(missingVictim));
+
+        // Refuses symlink parent directory.
+        const QString realDir = dir.filePath(QStringLiteral("real-notes"));
+        QVERIFY(QDir().mkpath(realDir));
+        const QString symDir = dir.filePath(QStringLiteral("sym-notes"));
+        QCOMPARE(::symlink(QFile::encodeName(realDir).constData(),
+                           QFile::encodeName(symDir).constData()), 0);
+        QVERIFY(!store.saveExternalFile(QDir(symDir).filePath(QStringLiteral("note.md")), QStringLiteral("NOPE")).ok);
+        QVERIFY(QDir(realDir).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty());
+    }
 };
 
 QTEST_GUILESS_MAIN(NoteStoreTests)

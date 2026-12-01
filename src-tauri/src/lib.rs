@@ -8,7 +8,7 @@ pub mod error;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use tauri::{Manager, Runtime, State};
+use tauri::{Manager, Runtime};
 
 use crate::error::AppError;
 
@@ -40,11 +40,6 @@ impl AppState {
     }
 }
 
-#[tauri::command(async)]
-fn schema_version(state: State<'_, AppState>) -> Result<usize, AppError> {
-    state.with_db(|conn| database::user_version(conn))
-}
-
 /// Opens the stores in `folder` and hands them to Tauri. `run()` passes the app-data folder; tests
 /// pass a temporary one (the mock runtime does not run `setup`, and tests must not touch real data).
 pub fn manage_state<R: Runtime, M: Manager<R>>(
@@ -73,10 +68,8 @@ pub fn context<R: Runtime>() -> tauri::Context<R> {
 pub fn app_builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     let builder = builder.plugin(tauri_plugin_dialog::init());
     builder.invoke_handler(tauri::generate_handler![
-        schema_version,
         platform::datastore::create_note,
         platform::datastore::list_note,
-        platform::datastore::get_note,
         platform::datastore::update_note,
         platform::datastore::open_text_file,
         platform::datastore::save_markdown_file,

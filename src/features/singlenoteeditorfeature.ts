@@ -106,13 +106,14 @@ export const createSingleNoteEditorFeature = (
 
   const reload = async (): Promise<void> => {
     try {
-      const records = await deps.call<Note[]>("list_note")
-      const first = records[0] // at most one note exists
-      savedText = first?.text ?? ""
+      // Every launch starts on an empty note; the first save adds a new row, so earlier notes stay on disk.
+      // The call only proves the store is reachable before typing is allowed.
+      await deps.call<Note[]>("list_note")
+      savedText = ""
       loaded = true
       textarea.readOnly = false
       textarea.focus()
-      deps.store.set({ note: first ? [first] : [], draft: savedText, dirty: false, loadError: null })
+      deps.store.set({ note: [], draft: "", dirty: false, loadError: null })
       deps.errors.clear("The note could not be loaded.")
     } catch {
       deps.store.set({ note: [], draft: "", dirty: false, loadError: "The note could not be loaded." })

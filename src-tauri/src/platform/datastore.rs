@@ -112,11 +112,6 @@ pub fn list_note(state: State<'_, AppState>) -> Result<Vec<Note>, AppError> {
 }
 
 #[tauri::command(async)]
-pub fn get_note(state: State<'_, AppState>, id: i64) -> Result<Note, AppError> {
-    state.with_db(|conn| get_note_in_db(conn, id))
-}
-
-#[tauri::command(async)]
 pub fn update_note(
     state: State<'_, AppState>,
     id: i64,

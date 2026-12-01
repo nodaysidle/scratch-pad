@@ -6,7 +6,7 @@ Define the product boundary, users, problems, goals, journeys, feature outcomes,
 
 ## Product Definition
 
-Scratch Pad is a single-note app: the user types into one text area, the text is saved automatically ten seconds after typing stops, the text can be saved to a Markdown file the user chooses, a plain text file the user chooses can replace the text after confirmation, and the text is stored on the device and restored after restart. Ctrl+S writes the note at once.
+Scratch Pad is a single-note app: the user types into one text area, the text is saved automatically ten seconds after typing stops, the text can be saved to a Markdown file the user chooses, a plain text file the user chooses can replace the text after confirmation, and the text is stored on the device; every launch starts on an empty note. Ctrl+S writes the note at once.
 
 ## Problem Statement
 
@@ -23,7 +23,7 @@ People who want one always-available scratch note for quick jottings need a focu
 - Persist the note automatically ten seconds after typing stops
 - Save the note to a user-chosen Markdown file
 - Replace the note from a user-chosen plain text file after confirmation
-- Restore the stored note after restart
+- Start every launch on an empty note (earlier notes stay stored)
 
 ## Non-Goals
 
@@ -37,7 +37,7 @@ People who want one always-available scratch note for quick jottings need a focu
 
 - Actor: People who want one always-available scratch note for quick jottings
 - Steps: The user types in the text area, or the app starts. → The main window shows exactly one text area holding the single note. On app start the stored note is loaded into the text area; if no note has been stored yet the text area is empty. Every keystroke updates the in-memory text, and ten seconds after the last keystroke the full text is written to the device store, replacing the previous stored text. If the user types again before the ten-second delay elapses, the pending save is restarted so only the latest text is written. The text area accepts any text including empty text; saving empty text stores an empty note. If loading the stored note fails, the text area is shown empty and one error message states the note could not be loaded.
-- Outcome: The user types freely in one text area and the note is kept on the device and restored after restart.
+- Outcome: The user types freely in one text area and the note is kept on the device; the next launch starts empty.
 
 ### Save note as Markdown file outcome
 
@@ -61,7 +61,7 @@ People who want one always-available scratch note for quick jottings need a focu
 
 - Behavior: The main window shows exactly one text area holding the single note. On app start the stored note is loaded into the text area; if no note has been stored yet the text area is empty. Every keystroke updates the in-memory text, and ten seconds after the last keystroke the full text is written to the device store, replacing the previous stored text. If the user types again before the ten-second delay elapses, the pending save is restarted so only the latest text is written. The text area accepts any text including empty text; saving empty text stores an empty note. If loading the stored note fails, the text area is shown empty and one error message states the note could not be loaded.
 - Inputs: The user types in the text area, or the app starts.
-- Outputs: The user types freely in one text area and the note is kept on the device and restored after restart.
+- Outputs: The user types freely in one text area and the note is kept on the device; the next launch starts empty.
 - Acceptance outcomes: After typing text and advancing the injected clock by 1000 ms, reading the stored note returns exactly the typed text.; Typing more text 500 ms after a change and advancing the clock by 1000 ms stores only the latest text, not the intermediate text.; When the store write fails, the previously stored note read back is unchanged and the error message is shown.; With a stored note present, starting the app shows that stored text in the text area.
 - Failure behavior: A failed automatic save leaves the previously stored note unchanged and one error message states the note could not be saved; the text stays in the text area so the next pause in typing retries the save.
 - Recovery: Preserve the last valid state, explain the failure, and allow an explicit retry of Single note editor.
@@ -97,7 +97,7 @@ People who want one always-available scratch note for quick jottings need a focu
 ## UX Requirements
 
 - The automatic save writes the full note text ten seconds after the last keystroke, with no partial text written.
-- The stored note is restored into the text area when the app starts.
+- The text area is empty when the app starts; earlier notes stay stored.
 - Text typed within the last second before the window is closed is written before the app exits.
 
 ## Privacy and Security Requirements
@@ -118,7 +118,7 @@ People who want one always-available scratch note for quick jottings need a focu
 - Persist the note automatically ten seconds after typing stops
 - Save the note to a user-chosen Markdown file
 - Replace the note from a user-chosen plain text file after confirmation
-- Restore the stored note after restart
+- Start every launch on an empty note (earlier notes stay stored)
 - After typing text and advancing the injected clock by 1000 ms, reading the stored note returns exactly the typed text.
 - Typing more text 500 ms after a change and advancing the clock by 1000 ms stores only the latest text, not the intermediate text.
 - With a stored note present, starting the app shows that stored text in the text area.

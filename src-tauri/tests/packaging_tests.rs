@@ -39,9 +39,6 @@ fn app_builder_can_invoke_all_data_store_commands() {
     let builder = WebviewWindowBuilder::new(&app, "main", Default::default());
     let webview = builder.build().expect("webview");
 
-    let version = invoke(&webview, "schema_version", json!({})).unwrap();
-    assert_eq!(version, json!(backend::database::MIGRATIONS.len()));
-
     let created =
         invoke(&webview, "create_note", json!({ "input": { "text": "Initial note" } })).unwrap();
     let id = created["id"].as_i64().expect("created note id");
@@ -50,14 +47,14 @@ fn app_builder_can_invoke_all_data_store_commands() {
     let list = invoke(&webview, "list_note", json!({})).unwrap();
     assert_eq!(list, json!([{"id": id, "text": "Initial note"}]));
 
-    let fetched = invoke(&webview, "get_note", json!({ "id": id })).unwrap();
-    assert_eq!(fetched, json!({"id": id, "text": "Initial note"}));
-
     let updated =
         invoke(&webview, "update_note", json!({ "id": id, "input": { "text": "Updated note" } }))
             .unwrap();
     assert_eq!(updated, json!({ "id": id }));
-    assert_eq!(invoke(&webview, "get_note", json!({ "id": id })).unwrap()["text"], "Updated note");
+    assert_eq!(
+        invoke(&webview, "list_note", json!({})).unwrap(),
+        json!([{"id": id, "text": "Updated note"}])
+    );
 }
 
 #[test]
@@ -160,11 +157,10 @@ fn degraded_state_recovers_when_database_folder_becomes_available() {
     let builder = WebviewWindowBuilder::new(&app, "main", Default::default());
     let webview = builder.build().expect("webview");
 
-    assert!(invoke(&webview, "schema_version", json!({})).is_err());
+    assert!(invoke(&webview, "list_note", json!({})).is_err());
 
     std::fs::remove_file(&blocker).unwrap();
-    let version = invoke(&webview, "schema_version", json!({})).unwrap();
-    assert_eq!(version, json!(backend::database::MIGRATIONS.len()));
+    assert_eq!(invoke(&webview, "list_note", json!({})).unwrap(), json!([]));
 }
 
 #[test]
@@ -178,5 +174,5 @@ fn a_corrupt_store_is_reported_and_leaves_commands_failing_without_a_panic() {
     backend::manage_degraded_state(&app, folder.path());
     let webview = WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
 
-    assert!(invoke(&webview, "schema_version", json!({})).is_err());
+    assert!(invoke(&webview, "list_note", json!({})).is_err());
 }

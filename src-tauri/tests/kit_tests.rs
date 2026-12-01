@@ -31,9 +31,7 @@ fn every_command_is_registered_and_allowed() {
     backend::manage_state(&app, folder.path()).unwrap();
     let builder = WebviewWindowBuilder::new(&app, "main", Default::default());
     let webview = builder.build().expect("webview");
-    // The data task appends the first migration, so compare with the list instead of a fixed number.
-    let migrations = backend::database::MIGRATIONS.len();
-    assert_eq!(invoke(&webview, "schema_version", json!({})).unwrap(), json!(migrations));
+    assert_eq!(invoke(&webview, "list_note", json!({})).unwrap(), json!([]));
     assert!(invoke(&webview, "no_such_command", json!({})).is_err());
 }
 

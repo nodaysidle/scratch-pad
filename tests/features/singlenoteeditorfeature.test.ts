@@ -50,7 +50,7 @@ describe("SingleNoteEditorFeature", () => {
     root = document.querySelector<HTMLElement>("#app")!
   })
 
-  it("loads an existing stored note into the single text area on startup (ACC-SINGLE-NOTE-EDITOR-04)", async () => {
+  it("starts with an empty note even when a stored note exists (ACC-SINGLE-NOTE-EDITOR-04)", async () => {
     const stored: Note[] = [{ id: 1, text: "Stored note from earlier" }]
     const clock = createFakeTimers()
     const store = createNoteStore()
@@ -70,8 +70,8 @@ describe("SingleNoteEditorFeature", () => {
 
     const textareas = document.querySelectorAll<HTMLTextAreaElement>('textarea[aria-label="Note"]')
     expect(textareas.length).toBe(1)
-    expect(textareas[0]!.value).toBe("Stored note from earlier")
-    expect(store.get().draft).toBe("Stored note from earlier")
+    expect(textareas[0]!.value).toBe("")
+    expect(store.get().draft).toBe("")
   })
 
   it("lays out the note above a status bar and focuses it once loaded", async () => {
@@ -147,7 +147,8 @@ describe("SingleNoteEditorFeature", () => {
     retryBtn.click()
     await flushMicrotasks()
 
-    expect(textarea.value).toBe("Recovered after retry")
+    expect(textarea.value).toBe("")
+    expect(textarea.readOnly).toBe(false)
   })
 
   it("saves typed text after the idle delay when typing stops and debounces intermediate changes (ACC-SINGLE-NOTE-EDITOR-01, ACC-SINGLE-NOTE-EDITOR-02)", async () => {
@@ -224,8 +225,8 @@ describe("SingleNoteEditorFeature", () => {
   })
 
   it("preserves previous stored note and shows error message on failed write, then retries (ACC-SINGLE-NOTE-EDITOR-03)", async () => {
-    const stored: Note[] = [{ id: 1, text: "Initial saved" }]
-    let failWrites = true
+    const stored: Note[] = []
+    let failWrites = false
     const clock = createFakeTimers()
     const store = createNoteStore()
     const errors = createErrorBanner(root)
@@ -233,6 +234,12 @@ describe("SingleNoteEditorFeature", () => {
     createSingleNoteEditorFeature({
       call: async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
         if (command === "list_note") return [...stored] as unknown as T
+        if (command === "create_note") {
+          if (failWrites) throw { kind: "storage", message: "disk full" }
+          const input = (args as { input: { text: string } }).input
+          stored.splice(0, stored.length, { id: 1, text: input.text })
+          return { id: 1 } as unknown as T
+        }
         if (command === "update_note") {
           if (failWrites) throw { kind: "storage", message: "disk full" }
           const { id, input } = args as { id: number; input: { text: string } }
@@ -250,6 +257,13 @@ describe("SingleNoteEditorFeature", () => {
     await flushMicrotasks()
     const textarea = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note"]')!
 
+    textarea.value = "Initial saved"
+    textarea.dispatchEvent(new Event("input"))
+    clock.advance(IDLE_SAVE_MS)
+    await flushMicrotasks()
+    expect(stored).toEqual([{ id: 1, text: "Initial saved" }])
+
+    failWrites = true
     textarea.value = "Unsaved new text"
     textarea.dispatchEvent(new Event("input"))
     clock.advance(IDLE_SAVE_MS)
@@ -357,7 +371,7 @@ describe("SingleNoteEditorFeature", () => {
         calls.push({ command, args })
         if (command === "list_note") {
           if (failList) throw { kind: "storage", message: "db error" }
-          return [{ id: 1, text: "Original" }] as unknown as T
+          return [] as unknown as T
         }
         throw new Error(`unexpected ${command}`)
       },
@@ -383,7 +397,6 @@ describe("SingleNoteEditorFeature", () => {
     await flushMicrotasks()
 
     expect(textarea.readOnly).toBe(false)
-    expect(textarea.value).toBe("Original")
     expect(banner.hidden).toBe(true)
   })
 
@@ -414,9 +427,9 @@ describe("SingleNoteEditorFeature", () => {
     editor.setDraft("early")
     expect(store.get().draft).toBe("")
 
-    resolveList!([{ id: 1, text: "Stored" }])
+    resolveList!([])
     await flushMicrotasks()
-    expect(textarea.value).toBe("Stored")
+    expect(textarea.value).toBe("")
 
     clock.advance(IDLE_SAVE_MS)
     await flushMicrotasks()
@@ -424,7 +437,7 @@ describe("SingleNoteEditorFeature", () => {
   })
 
   it("flush reports a failed save and retries an earlier failed save", async () => {
-    const stored: Note[] = [{ id: 1, text: "Initial" }]
+    const stored: Note[] = []
     const calls: Array<{ command: string; args: unknown }> = []
     let failWrites = true
     const clock = createFakeTimers()
@@ -435,6 +448,12 @@ describe("SingleNoteEditorFeature", () => {
       call: async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
         calls.push({ command, args })
         if (command === "list_note") return [...stored] as unknown as T
+        if (command === "create_note") {
+          if (failWrites) throw { kind: "storage", message: "disk full" }
+          const input = (args as { input: { text: string } }).input
+          stored.splice(0, stored.length, { id: 1, text: input.text })
+          return { id: 1 } as unknown as T
+        }
         if (command === "update_note") {
           if (failWrites) throw { kind: "storage", message: "disk full" }
           const { id, input } = args as { id: number; input: { text: string } }
@@ -465,7 +484,7 @@ describe("SingleNoteEditorFeature", () => {
   })
 
   it("hides its error message once a later save succeeds", async () => {
-    const stored: Note[] = [{ id: 1, text: "Initial" }]
+    const stored: Note[] = []
     let failWrites = true
     const clock = createFakeTimers()
     const store = createNoteStore()
@@ -474,6 +493,10 @@ describe("SingleNoteEditorFeature", () => {
     createSingleNoteEditorFeature({
       call: async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
         if (command === "list_note") return [...stored] as unknown as T
+        if (command === "create_note") {
+          if (failWrites) throw { kind: "storage", message: "disk full" }
+          return { id: 1 } as unknown as T
+        }
         if (command === "update_note") {
           if (failWrites) throw { kind: "storage", message: "disk full" }
           const { id, input } = args as { id: number; input: { text: string } }
@@ -561,7 +584,7 @@ describe("SingleNoteEditorFeature", () => {
   })
 
   it("indents with two spaces on Tab for collapsed and multi-line selections", async () => {
-    const stored: Note[] = [{ id: 1, text: "alpha\nbeta\ngamma" }]
+    const stored: Note[] = []
     const clock = createFakeTimers()
     const store = createNoteStore()
 
@@ -577,6 +600,8 @@ describe("SingleNoteEditorFeature", () => {
 
     await flushMicrotasks()
     const textarea = editor.textarea
+    textarea.value = "alpha\nbeta\ngamma"
+    textarea.dispatchEvent(new Event("input"))
 
     textarea.setSelectionRange(2, 2)
     const collapsedTab = new KeyboardEvent("keydown", { key: "Tab", cancelable: true })
@@ -599,7 +624,7 @@ describe("SingleNoteEditorFeature", () => {
   })
 
   it("outdents up to two spaces or one tab on Shift+Tab", async () => {
-    const stored: Note[] = [{ id: 1, text: "  alpha\n\tbeta\n gamma" }]
+    const stored: Note[] = []
     const clock = createFakeTimers()
     const store = createNoteStore()
 
@@ -615,6 +640,8 @@ describe("SingleNoteEditorFeature", () => {
 
     await flushMicrotasks()
     const textarea = editor.textarea
+    textarea.value = "  alpha\n\tbeta\n gamma"
+    textarea.dispatchEvent(new Event("input"))
 
     textarea.setSelectionRange(2, 16)
     const shiftTab = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, cancelable: true })
@@ -731,7 +758,7 @@ describe("SingleNoteEditorFeature", () => {
     const store = createNoteStore()
     const editor = createSingleNoteEditorFeature({
       call: async <T>(command: string): Promise<T> => {
-        if (command === "list_note") return [{ id: 1, text: "a\nb" }] as unknown as T
+        if (command === "list_note") return [] as unknown as T
         throw new Error(`unexpected ${command}`)
       },
       errors: createErrorBanner(root),
@@ -740,6 +767,8 @@ describe("SingleNoteEditorFeature", () => {
     })
     await flushMicrotasks()
     const textarea = editor.textarea
+    textarea.value = "a\nb"
+    textarea.dispatchEvent(new Event("input"))
     const original = document.execCommand
     const exec = vi.fn((_command: string, _ui?: boolean, text?: string) => {
       textarea.setRangeText(text ?? "")
@@ -771,7 +800,8 @@ describe("SingleNoteEditorFeature", () => {
       const updates: string[] = []
       const editor = createSingleNoteEditorFeature({
         call: async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
-          if (command === "list_note") return [{ id: 1, text: "old" }] as unknown as T
+          if (command === "list_note") return [] as unknown as T
+          if (command === "create_note") return { id: 1 } as unknown as T
           if (command === "update_note") {
             updates.push((args?.input as { text: string }).text)
             return undefined as unknown as T
@@ -783,6 +813,9 @@ describe("SingleNoteEditorFeature", () => {
         timers: createFakeTimers().timers,
       })
       await flushMicrotasks()
+      editor.textarea.value = "old"
+      editor.textarea.dispatchEvent(new Event("input"))
+      await editor.flush()
       return { editor, store, updates, textarea: editor.textarea }
     }
 
@@ -868,7 +901,7 @@ describe("SingleNoteEditorFeature", () => {
       const editor = createSingleNoteEditorFeature({
         call: async <T>(command: string): Promise<T> => {
           if (command === "list_note") {
-            return (loaded ? [{ id: 1, text }] : new Promise(() => {})) as unknown as T
+            return (loaded ? [] : new Promise(() => {})) as unknown as T
           }
           throw new Error(`unexpected ${command}`)
         },
@@ -878,6 +911,10 @@ describe("SingleNoteEditorFeature", () => {
       })
       await flushMicrotasks()
       const textarea = editor.textarea
+      if (loaded) {
+        textarea.value = text
+        textarea.dispatchEvent(new Event("input"))
+      }
       textarea.setSelectionRange(text.length, text.length)
       const press = (init: KeyboardEventInit = {}) => {
         const event = new KeyboardEvent("keydown", { key: "Enter", cancelable: true, ...init })

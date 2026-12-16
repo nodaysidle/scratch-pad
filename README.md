@@ -22,13 +22,18 @@
 
 ## Install
 
-Arch Linux / Omarchy. Dependencies:
+Arch Linux / Omarchy. Download `scratch-pad-0.3.1-linux-x86_64.tar.gz` and its `.sha256` file from the [v0.3.1 release](https://github.com/nodaysidle/scratch-pad/releases/tag/v0.3.1), then:
 
 ```bash
-sudo pacman -S --needed base-devel cmake qt6-base qt6-declarative qt6-svg qt6-wayland xdg-desktop-portal
+sudo pacman -S --needed qt6-base qt6-declarative qt6-svg qt6-wayland xdg-desktop-portal
+sha256sum -c scratch-pad-0.3.1-linux-x86_64.tar.gz.sha256
+tar xzf scratch-pad-0.3.1-linux-x86_64.tar.gz
+./scratch-pad-0.3.1/install.sh
 ```
 
-Then build and install to `~/.local`:
+It installs to `~/.local` without root. `./scratch-pad-0.3.1/install.sh --uninstall` removes it.
+
+Or build it from source (this also needs `base-devel` and `cmake`):
 
 ```bash
 git clone https://github.com/nodaysidle/scratch-pad.git
@@ -37,7 +42,7 @@ cd scratch-pad
 ./scripts/install.sh
 ```
 
-This installs `~/.local/bin/scratch-pad`, the `.desktop` entry, and the SVG icon, so Scratch Pad appears in the Omarchy app launcher (`Super + Space`). Run `./scripts/install.sh --uninstall` to remove the local install; your notes stay in `~/Downloads/SCRATCHPAD/`.
+Both ways install `~/.local/bin/scratch-pad`, the `.desktop` entry, and the SVG icon, so Scratch Pad appears in the Omarchy app launcher (`Super + Space`). Run `./scripts/install.sh --uninstall` to remove the local install; your notes stay in `~/Downloads/SCRATCHPAD/`.
 
 No keys, no accounts, nothing to configure. Float it as a quick-access window in Hyprland and bind a launcher key to `scratch-pad`.
 

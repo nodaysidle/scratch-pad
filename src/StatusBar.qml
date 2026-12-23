@@ -10,6 +10,7 @@ Rectangle {
     signal findRequested()
     signal openRequested()
     signal saveRequested()
+    signal fontRequested()
     signal helpRequested()
     signal copyPathRequested()
 
@@ -19,6 +20,7 @@ Rectangle {
         || findButton.activeFocus
         || openButton.activeFocus
         || saveButton.activeFocus
+        || fontButton.activeFocus
         || helpButton.activeFocus
 
     function focusFirstControl() {
@@ -233,7 +235,7 @@ Rectangle {
                 ToolTip.delay: 500
                 ToolTip.text: qsTr("Open text file (Ctrl+O)")
                 KeyNavigation.left: findButton
-                KeyNavigation.right: saveButton.enabled ? saveButton : helpButton
+                KeyNavigation.right: saveButton.enabled ? saveButton : fontButton
                 onClicked: root.openRequested()
 
                 background: Rectangle {
@@ -275,7 +277,7 @@ Rectangle {
                 ToolTip.delay: 500
                 ToolTip.text: qsTr("Save note now (Ctrl+S)")
                 KeyNavigation.left: openButton
-                KeyNavigation.right: helpButton
+                KeyNavigation.right: fontButton
                 onClicked: root.saveRequested()
 
                 background: Rectangle {
@@ -306,9 +308,8 @@ Rectangle {
                 }
             }
 
-            Button {
-                id: helpButton
-                objectName: "helpButton"
+            component BarAction: Button {
+                id: actionButton
                 Layout.preferredWidth: 28
                 Layout.preferredHeight: 24
                 padding: 0
@@ -316,35 +317,51 @@ Rectangle {
                 bottomInset: 0
                 flat: true
                 Material.roundedScale: theme.smallRadius
-                text: "?"
                 hoverEnabled: true
                 ToolTip.visible: hovered
                 ToolTip.delay: 500
-                ToolTip.text: qsTr("Keyboard shortcuts (F1)")
-                KeyNavigation.left: saveButton.enabled ? saveButton : openButton
-                onClicked: root.helpRequested()
 
                 background: Rectangle {
                     radius: theme.smallRadius
-                    color: helpButton.down
+                    color: actionButton.down
                         ? Qt.rgba(theme.selection.r, theme.selection.g, theme.selection.b, 0.85)
-                        : helpButton.hovered
+                        : actionButton.hovered
                             ? Qt.rgba(theme.selection.r, theme.selection.g, theme.selection.b, 0.45)
                             : "transparent"
-                    border.width: helpButton.activeFocus ? 1 : 0
+                    border.width: actionButton.activeFocus ? 1 : 0
                     border.color: theme.accent
                 }
 
                 contentItem: Label {
-                    text: helpButton.text
+                    text: actionButton.text
                     font.family: theme.monoFamily
                     font.pixelSize: root.barFontSize
                     font.weight: Font.Medium
-                    color: helpButton.hovered || helpButton.activeFocus ? theme.foreground : theme.darkForeground
+                    color: actionButton.hovered || actionButton.activeFocus ? theme.foreground : theme.darkForeground
                     horizontalAlignment: Text.AlignHCenter
                     verticalAlignment: Text.AlignVCenter
                     maximumLineCount: 1
                 }
+            }
+
+            BarAction {
+                id: fontButton
+                objectName: "fontButton"
+                text: "Aa"
+                Accessible.name: qsTr("Editor font")
+                ToolTip.text: qsTr("Editor font (Ctrl+,)")
+                KeyNavigation.left: saveButton.enabled ? saveButton : openButton
+                KeyNavigation.right: helpButton
+                onClicked: root.fontRequested()
+            }
+
+            BarAction {
+                id: helpButton
+                objectName: "helpButton"
+                text: "?"
+                ToolTip.text: qsTr("Keyboard shortcuts (F1)")
+                KeyNavigation.left: fontButton
+                onClicked: root.helpRequested()
             }
         }
     }

@@ -29,6 +29,10 @@ ApplicationWindow {
     }
 
     function handleCopy() {
+        if (fontPopup.visible) {
+            fontPopup.copyInput()
+            return
+        }
         if (confirmDialog.opened || helpOverlay.opened)
             return
         if (recentNotesOverlay.opened) {
@@ -48,6 +52,10 @@ ApplicationWindow {
     }
 
     function handlePaste() {
+        if (fontPopup.visible) {
+            fontPopup.pasteInput()
+            return
+        }
         if (confirmDialog.opened || helpOverlay.opened)
             return
         if (recentNotesOverlay.opened) {
@@ -91,6 +99,7 @@ ApplicationWindow {
     function openFindBar() {
         if (confirmDialog.opened)
             return
+        fontPopup.close()
         if (helpOverlay.opened)
             helpOverlay.close()
         if (recentNotesOverlay.opened)
@@ -105,6 +114,7 @@ ApplicationWindow {
     function toggleRecentNotes() {
         if (confirmDialog.opened)
             return
+        fontPopup.close()
         if (recentNotesOverlay.opened) {
             recentNotesOverlay.close()
             return
@@ -118,6 +128,7 @@ ApplicationWindow {
     function toggleHelpOverlay() {
         if (confirmDialog.opened)
             return
+        fontPopup.close()
         if (helpOverlay.opened) {
             helpOverlay.close()
             return
@@ -127,8 +138,17 @@ ApplicationWindow {
         helpOverlay.open()
     }
 
+    function toggleFontPopup() {
+        if (confirmDialog.visible || helpOverlay.visible || recentNotesOverlay.visible)
+            return
+        if (fontPopup.visible)
+            fontPopup.close()
+        else
+            fontPopup.open()
+    }
+
     function toggleFocusRegion() {
-        if (confirmDialog.opened || helpOverlay.opened || recentNotesOverlay.opened)
+        if (confirmDialog.opened || helpOverlay.opened || recentNotesOverlay.opened || fontPopup.visible)
             return
         if (findBar.visible) {
             if (editor.activeFocus) {
@@ -148,6 +168,10 @@ ApplicationWindow {
     function handleEscape() {
         if (confirmDialog.opened) {
             confirmDialog.cancelAndClose()
+            return
+        }
+        if (fontPopup.visible) {
+            fontPopup.close()
             return
         }
         if (helpOverlay.opened) {
@@ -269,6 +293,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl++"; onActivated: theme.zoomIn() }
     Shortcut { sequence: "Ctrl+-"; onActivated: theme.zoomOut() }
     Shortcut { sequence: "Ctrl+0"; onActivated: theme.zoomReset() }
+    Shortcut { sequence: "Ctrl+,"; onActivated: win.toggleFontPopup() }
     Shortcut { sequence: "F1"; onActivated: win.toggleHelpOverlay() }
     Shortcut { sequence: "Ctrl+?"; onActivated: win.toggleHelpOverlay() }
     Shortcut { sequence: "Ctrl+Shift+/"; onActivated: win.toggleHelpOverlay() }
@@ -315,7 +340,7 @@ ApplicationWindow {
                     id: editor
                     objectName: "editor"
                     wrapMode: TextEdit.Wrap
-                    font.family: theme.monoFamily
+                    font.family: theme.editorFontFamily
                     font.pixelSize: theme.editorFontSize
                     color: theme.foreground
                     selectionColor: theme.selection
@@ -396,6 +421,7 @@ ApplicationWindow {
                     backend.saveNow()
                     win.focusEditor()
                 }
+                onFontRequested: win.toggleFontPopup()
                 onHelpRequested: win.toggleHelpOverlay()
                 onCopyPathRequested: {
                     backend.copyCurrentFilePath()
@@ -433,6 +459,11 @@ ApplicationWindow {
             win.focusEditor()
         }
         onOverlayClosed: win.focusEditor()
+    }
+
+    FontPopup {
+        id: fontPopup
+        onClosed: win.focusEditor()
     }
 
     HelpOverlay {

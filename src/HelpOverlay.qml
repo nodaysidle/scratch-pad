@@ -144,6 +144,7 @@ Popup {
                         { keys: "Ctrl+Shift+C", action: qsTr("Copy entire note") },
                         { keys: "Tab / Shift+Tab", action: qsTr("Indent or outdent lines") },
                         { keys: "Ctrl+= / - / 0", action: qsTr("Zoom text in, out, or reset") },
+                        { keys: "Ctrl+,", action: qsTr("Editor font") },
                         { keys: "F6", action: qsTr("Switch focus between editor and status bar") },
                         { keys: "F1 / Ctrl+?", action: qsTr("Show or hide keyboard shortcuts") },
                         { keys: "Ctrl+Q / Ctrl+W", action: qsTr("Save and close window") },

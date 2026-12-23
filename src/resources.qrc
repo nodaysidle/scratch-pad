@@ -3,6 +3,7 @@
         <file alias="Main.qml">Main.qml</file>
         <file alias="StatusBar.qml">StatusBar.qml</file>
         <file alias="FindBar.qml">FindBar.qml</file>
+        <file alias="FontPopup.qml">FontPopup.qml</file>
         <file alias="RecentNotesOverlay.qml">RecentNotesOverlay.qml</file>
         <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
         <file alias="ConfirmDialog.qml">ConfirmDialog.qml</file>

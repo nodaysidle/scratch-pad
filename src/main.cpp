@@ -45,7 +45,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("scratch-pad"));
     app.setApplicationDisplayName(QStringLiteral("Scratch Pad"));
-    app.setApplicationVersion(QStringLiteral("0.3.1"));
+    app.setApplicationVersion(QStringLiteral("0.3.2"));
 
     // Matches the window to scratch-pad.desktop so the compositor (Wayland
     // app_id) and launcher resolve the installed icon.

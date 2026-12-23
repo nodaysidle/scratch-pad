@@ -5,7 +5,7 @@
   <p>No tabs, no title bar, no setup. Press a key, type, leave. Every note lands as a plain Markdown file.</p>
 
   <p>
-    <a href="https://github.com/nodaysidle/scratch-pad/releases/tag/v0.3.1"><img src="https://img.shields.io/badge/version-0.3.1-555555?style=flat-square" alt="Version 0.3.1"></a>
+    <a href="https://github.com/nodaysidle/scratch-pad/releases/tag/v0.3.2"><img src="https://img.shields.io/badge/version-0.3.2-555555?style=flat-square" alt="Version 0.3.2"></a>
     <img src="https://img.shields.io/badge/Arch%20%2F%20Hyprland-Omarchy%204.6-1793D1?style=flat-square&logo=arch-linux&logoColor=white" alt="Arch / Hyprland / Omarchy 4.6">
     <img src="https://img.shields.io/badge/Qt%206-Qt%20Quick%20%2F%20C%2B%2B20-41CD52?style=flat-square&logo=qt&logoColor=white" alt="Qt 6 / Qt Quick / C++20">
     <img src="https://img.shields.io/badge/Storage-Markdown-232326?style=flat-square" alt="Plain Markdown files">
@@ -20,18 +20,27 @@
 - Close the window. The note is already saved as a Markdown file in `~/Downloads/SCRATCHPAD/`.
 - Press `Ctrl+P` to reopen an earlier note from the recent notes switcher.
 
+## Editor font
+
+Click **Aa** beside **?** in the status bar or press `Ctrl+,`. Search your installed fonts, click a family to preview it in your note, and type a size or use **−** and **+** (9–32 px). Click **Done** to return to writing.
+
+Scratch Pad remembers your choices for all notes. The Markdown files and desktop settings stay unchanged.
+
+- `Ctrl++` and `Ctrl+-` zoom temporarily. `Ctrl+0` returns to your saved size.
+- **Reset** restores the system monospace font and Omarchy text size.
+
 ## Install
 
-Arch Linux / Omarchy. Download `scratch-pad-0.3.1-linux-x86_64.tar.gz` and its `.sha256` file from the [v0.3.1 release](https://github.com/nodaysidle/scratch-pad/releases/tag/v0.3.1), then:
+Arch Linux / Omarchy. Download the [v0.3.2 archive](https://github.com/nodaysidle/scratch-pad/releases/download/v0.3.2/scratch-pad-0.3.2-linux-x86_64.tar.gz) and its [SHA-256 checksum](https://github.com/nodaysidle/scratch-pad/releases/download/v0.3.2/scratch-pad-0.3.2-linux-x86_64.tar.gz.sha256) into the same folder. Run these commands there to install or upgrade.
 
 ```bash
 sudo pacman -S --needed qt6-base qt6-declarative qt6-svg qt6-wayland xdg-desktop-portal
-sha256sum -c scratch-pad-0.3.1-linux-x86_64.tar.gz.sha256
-tar xzf scratch-pad-0.3.1-linux-x86_64.tar.gz
-./scratch-pad-0.3.1/install.sh
+sha256sum -c scratch-pad-0.3.2-linux-x86_64.tar.gz.sha256
+tar xzf scratch-pad-0.3.2-linux-x86_64.tar.gz
+./scratch-pad-0.3.2/install.sh
 ```
 
-It installs to `~/.local` without root. `./scratch-pad-0.3.1/install.sh --uninstall` removes it.
+The installer replaces the previous copy in `~/.local` and keeps your notes and preferences. `./scratch-pad-0.3.2/install.sh --uninstall` removes it.
 
 Or build it from source (this also needs `base-devel` and `cmake`):
 

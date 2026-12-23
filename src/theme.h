@@ -6,6 +6,7 @@
 #include <QLocalSocket>
 #include <QObject>
 #include <QProcess>
+#include <QSettings>
 #include <QString>
 #include <QTimer>
 #include <QVariantMap>
@@ -40,6 +41,7 @@ class Theme : public QObject {
     Q_PROPERTY(int smallRadius READ smallRadius NOTIFY changed)
     Q_PROPERTY(int baseTextSize READ baseTextSize NOTIFY changed)
     Q_PROPERTY(int zoomDelta READ zoomDelta NOTIFY changed)
+    Q_PROPERTY(QString editorFontFamily READ editorFontFamily NOTIFY changed)
     Q_PROPERTY(int editorFontSize READ editorFontSize NOTIFY changed)
     Q_PROPERTY(QString monoFamily READ monoFamily NOTIFY changed)
 
@@ -76,9 +78,16 @@ public:
     int smallRadius() const { return qMin(4, m_radius); }
     int baseTextSize() const { return m_baseTextSize; }
     int zoomDelta() const { return m_zoomDelta; }
-    int editorFontSize() const { return qBound(9, m_baseTextSize + m_zoomDelta, 32); }
+    QString editorFontFamily() const { return m_editorFamily.isEmpty() ? m_monoFamily : m_editorFamily; }
+    int editorFontSize() const {
+        const int base = m_editorSize ? m_editorSize : m_baseTextSize;
+        return qBound(9, base + m_zoomDelta, 32);
+    }
     QString monoFamily() const { return m_monoFamily; }
 
+    Q_INVOKABLE void setEditorFontFamily(const QString &family);
+    Q_INVOKABLE void setEditorFontSize(int pixels);
+    Q_INVOKABLE void resetEditorFont();
     Q_INVOKABLE void zoomIn();
     Q_INVOKABLE void zoomOut();
     Q_INVOKABLE void zoomReset();
@@ -107,6 +116,9 @@ private:
     int m_baseTextSize = 12;
     int m_zoomDelta = 0;
     QString m_monoFamily;
+    QSettings m_settings;
+    QString m_editorFamily;
+    int m_editorSize = 0;
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;
     QString m_hyprctl;

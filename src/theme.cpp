@@ -1,6 +1,7 @@
 // Theme watching follows Omacut and Plain (MIT, David Heinemeier Hansson).
 #include "theme.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -120,7 +121,17 @@ Theme::Theme(const QString &currentDir,
                             : (currentDir.isEmpty()
                                    ? QDir::homePath() + QStringLiteral("/.config/omarchy/shell.toml")
                                    : QString())),
-      m_monoFamily(resolveMonoFamily()) {
+      m_monoFamily(resolveMonoFamily()),
+      m_settings(QSettings::IniFormat, QSettings::UserScope,
+                 QCoreApplication::applicationName(), QStringLiteral("settings")) {
+    m_settings.beginGroup(QStringLiteral("editor"));
+    const QString family = m_settings.value(QStringLiteral("family")).toString();
+    if (!family.isEmpty() && QFontDatabase::hasFamily(family))
+        m_editorFamily = family;
+    const int size = m_settings.value(QStringLiteral("pixelSize")).toInt();
+    if (size >= 9 && size <= 32)
+        m_editorSize = size;
+
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -366,7 +377,40 @@ QVariantMap Theme::colors() const {
     return result;
 }
 
+void Theme::setEditorFontFamily(const QString &family) {
+    if (family == m_monoFamily) {
+        m_editorFamily.clear();
+        m_settings.remove(QStringLiteral("family"));
+    } else if (QFontDatabase::hasFamily(family)) {
+        m_editorFamily = family;
+        m_settings.setValue(QStringLiteral("family"), family);
+    } else {
+        return;
+    }
+    emit changed();
+}
+
+void Theme::setEditorFontSize(int pixels) {
+    if (pixels < 9 || pixels > 32)
+        return;
+    m_editorSize = pixels;
+    m_zoomDelta = 0;
+    m_settings.setValue(QStringLiteral("pixelSize"), pixels);
+    emit changed();
+}
+
+void Theme::resetEditorFont() {
+    m_editorFamily.clear();
+    m_editorSize = 0;
+    m_zoomDelta = 0;
+    m_settings.remove(QStringLiteral("family"));
+    m_settings.remove(QStringLiteral("pixelSize"));
+    emit changed();
+}
+
 void Theme::zoomIn() {
+    if (editorFontSize() == 32)
+        return;
     const int next = qMin(12, m_zoomDelta + 1);
     if (next != m_zoomDelta) {
         m_zoomDelta = next;
@@ -375,6 +419,8 @@ void Theme::zoomIn() {
 }
 
 void Theme::zoomOut() {
+    if (editorFontSize() == 9)
+        return;
     const int next = qMax(-4, m_zoomDelta - 1);
     if (next != m_zoomDelta) {
         m_zoomDelta = next;

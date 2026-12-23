@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QMetaObject>
 #include <QQmlApplicationEngine>
@@ -15,6 +16,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -80,6 +82,7 @@ struct UiHarness {
         if (!tmpDir.isValid())
             return false;
 
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, tmpDir.path());
         translator = std::make_unique<Translator>(tmpDir.filePath(QStringLiteral("omarchy/language")));
         theme = std::make_unique<Theme>(tmpDir.filePath(QStringLiteral("omarchy/current")));
         store = std::make_unique<NoteStore>(tmpDir.filePath(QStringLiteral("SCRATCHPAD")));
@@ -171,6 +174,90 @@ private slots:
         QVERIFY(h.backend->currentFileName().endsWith(QStringLiteral("-project-alpha.md")));
         QVERIFY(QFileInfo::exists(h.backend->currentFilePath()));
         QVERIFY(h.backend->currentFilePath().startsWith(h.store->scratchDir()));
+    }
+
+    void editorFontPreferences() {
+        UiHarness h;
+        QVERIFY(h.init());
+        h.window->resize(360, 200);
+        auto *editor = h.findItem("editor");
+        auto *button = h.findItem("fontButton");
+        auto *search = h.findItem("fontSearch");
+        auto *list = h.findItem("fontList");
+        auto *size = h.findItem("fontSize");
+        auto *reset = h.findItem("resetFontButton");
+        auto *done = h.findItem("doneFontButton");
+        QVERIFY(editor && button && search && list && size && reset && done);
+        auto click = [&](QQuickItem *item) {
+            QTest::mouseClick(h.window, Qt::LeftButton, Qt::NoModifier,
+                              item->mapToScene(item->boundingRect().center()).toPoint());
+        };
+        const QString mono = h.theme->monoFamily();
+        const auto font = [editor] { return editor->property("font").value<QFont>(); };
+        QCOMPARE(font().family(), mono);
+        const int base = h.theme->baseTextSize();
+        typeText(h.window, QStringLiteral("unchanged"));
+        QVERIFY(h.backend->saveNow());
+        QTRY_VERIFY(button->mapToScene(button->boundingRect().center()).x() < h.window->width());
+        click(button);
+        QTRY_VERIFY(search->hasActiveFocus());
+        typeText(h.window, QStringLiteral("no-such-font-xyz"));
+        QTRY_COMPARE(list->property("count").toInt(), 0);
+        QTest::keyClick(h.window, Qt::Key_A, Qt::ControlModifier);
+
+        // Search a real installed family, including proportional fonts.
+        QString family;
+        for (const QString &name : QFontDatabase::families()) {
+            if (name != mono && !QFontDatabase::isFixedPitch(name)) {
+                family = name;
+                break;
+            }
+        }
+        QVERIFY(!family.isEmpty());
+        QGuiApplication::clipboard()->setText(family);
+        QTest::keyClick(h.window, Qt::Key_V, Qt::ControlModifier);
+        QTRY_COMPARE(search->property("text").toString(), family);
+        QTest::keyClick(h.window, Qt::Key_Return);
+        QTRY_VERIFY(editor->hasActiveFocus());
+        QCOMPARE(font().family(), family);
+        QCOMPARE(h.theme->monoFamily(), mono);
+        QCOMPARE(font().pixelSize(), base);
+
+        QTest::keyClick(h.window, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(search->hasActiveFocus());
+        size->forceActiveFocus();
+        QTest::keyClick(h.window, Qt::Key_Up);
+        QTRY_COMPARE(font().pixelSize(), base + 1);
+        QTest::keyClick(h.window, Qt::Key_Escape);
+        QTRY_VERIFY(editor->hasActiveFocus());
+        QVERIFY(!h.backend->dirty());
+        QCOMPARE(editor->property("text").toString(), QStringLiteral("unchanged"));
+        QTest::keyClick(h.window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(editor->property("text").toString(), QString());
+
+        QTest::keyClick(h.window, Qt::Key_Equal, Qt::ControlModifier);
+        QCOMPARE(font().pixelSize(), base + 2);
+        Theme restored(h.tmpDir.path());
+        QCOMPARE(restored.editorFontFamily(), family);
+        QCOMPARE(restored.editorFontSize(), base + 1);
+        QTest::keyClick(h.window, Qt::Key_0, Qt::ControlModifier);
+        QCOMPARE(font().pixelSize(), base + 1);
+
+        QTest::keyClick(h.window, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(search->hasActiveFocus());
+        click(reset);
+        QTRY_COMPARE(font().family(), mono);
+        QCOMPARE(font().pixelSize(), base);
+        Theme defaults(h.tmpDir.path());
+        QCOMPARE(defaults.editorFontFamily(), mono);
+        QCOMPARE(defaults.editorFontSize(), base);
+
+        click(size);
+        QTest::keyClick(h.window, Qt::Key_A, Qt::ControlModifier);
+        typeText(h.window, QStringLiteral("24"));
+        click(done);
+        QTRY_VERIFY(editor->hasActiveFocus());
+        QCOMPARE(font().pixelSize(), 24);
     }
 
     void findBarNonFocusStealingAndCommitOnEscape() {

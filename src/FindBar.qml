@@ -159,6 +159,7 @@ Rectangle {
 
             TextInput {
                 id: findInput
+                Accessible.name: qsTr("Find in note")
                 objectName: "findInput"
                 anchors.fill: parent
                 anchors.leftMargin: 8
@@ -226,7 +227,7 @@ Rectangle {
             visible: root.query !== ""
             text: root.matchCount === 0
                 ? qsTr("No matches")
-                : qsTr("%1 of %2").arg(root.currentIndex + 1).arg(root.matchCount)
+                : qsTr("%1 of %2").arg((root.currentIndex + 1).toLocaleString(Qt.locale(), "f", 0)).arg(root.matchCount.toLocaleString(Qt.locale(), "f", 0))
             color: root.noMatchError ? theme.red : theme.muted
             font.pixelSize: Math.max(11, root.barFontSize - 1)
             horizontalAlignment: Text.AlignRight
@@ -236,6 +237,7 @@ Rectangle {
         // [Aa] Case-sensitive toggle (Alt+C).
         Button {
             id: caseToggleButton
+            Accessible.name: qsTr("Match case")
             objectName: "caseToggleButton"
             Layout.preferredWidth: 30
             Layout.preferredHeight: 26
@@ -281,6 +283,7 @@ Rectangle {
         // Previous match button (Shift+Enter).
         Button {
             id: findPrevButton
+            Accessible.name: qsTr("Previous match")
             objectName: "findPrevButton"
             enabled: root.matchCount > 0
             Layout.preferredWidth: 26
@@ -326,6 +329,7 @@ Rectangle {
         // Next match button (Enter).
         Button {
             id: findNextButton
+            Accessible.name: qsTr("Next match")
             objectName: "findNextButton"
             enabled: root.matchCount > 0
             Layout.preferredWidth: 26
@@ -371,6 +375,7 @@ Rectangle {
         // Close find bar button (Esc).
         Button {
             id: findCloseButton
+            Accessible.name: qsTr("Close find")
             objectName: "findCloseButton"
             Layout.preferredWidth: 26
             Layout.preferredHeight: 26

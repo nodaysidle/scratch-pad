@@ -10,6 +10,7 @@ Popup {
     signal noteSelected(string fileName)
     signal overlayClosed()
 
+    property bool openWhenReady: false
     property string filterText: ""
     readonly property bool hasInputFocus: filterInput.activeFocus
 
@@ -22,19 +23,22 @@ Popup {
         filterInput.paste()
     }
 
-    readonly property var filteredNotes: {
-        let notes = backend.recentNotes || []
-        let q = filterText.trim().toLowerCase()
-        if (q === "")
-            return notes
-        let out = []
-        for (let i = 0; i < notes.length; ++i) {
-            let n = notes[i]
-            let hay = ((n.title || "") + " " + (n.fileName || "") + " " + (n.snippet || "")).toLowerCase()
-            if (hay.indexOf(q) !== -1)
-                out.push(n)
+    readonly property var filteredNotes: backend.recentNotes
+    function highlighted(value) {
+        const query = filterText.trim()
+        const at = query ? value.toLowerCase().indexOf(query.toLowerCase()) : -1
+        function escape(text) {
+            return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
         }
-        return out
+        if (at < 0)
+            return escape(value)
+        return escape(value.slice(0, at)) + "<b><u>" + escape(value.slice(at, at + query.length)) +
+                "</u></b>" + escape(value.slice(at + query.length))
+    }
+    Timer {
+        id: debounce
+        interval: 110
+        onTriggered: backend.searchNotes(root.filterText)
     }
 
     anchors.centerIn: Overlay.overlay
@@ -56,18 +60,27 @@ Popup {
         radius: theme.radius
     }
 
+    onAboutToShow: filterInput.clear()
     onOpened: {
-        filterInput.text = ""
-        root.filterText = ""
         notesList.currentIndex = root.filteredNotes.length > 0 ? 0 : -1
         filterInput.forceActiveFocus()
     }
 
     onClosed: {
+        openWhenReady = false
+        debounce.stop()
+        backend.cancelSearch()
         root.overlayClosed()
     }
 
     onFilteredNotesChanged: {
+        if (openWhenReady && !backend.searching && !debounce.running && opened) {
+            openWhenReady = false
+            if (filteredNotes.length > 0) {
+                notesList.currentIndex = 0
+                Qt.callLater(function() { if (root.opened) root.openCurrentNote() })
+            }
+        }
         if (filteredNotes.length === 0) {
             notesList.currentIndex = -1
         } else if (notesList.currentIndex < 0 || notesList.currentIndex >= filteredNotes.length) {
@@ -76,6 +89,10 @@ Popup {
     }
 
     function openCurrentNote() {
+        if (debounce.running || backend.searching) {
+            openWhenReady = true
+            return
+        }
         if (filteredNotes.length === 0 || notesList.currentIndex < 0 || notesList.currentIndex >= filteredNotes.length)
             return
         let chosen = filteredNotes[notesList.currentIndex].fileName
@@ -123,7 +140,7 @@ Popup {
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
                         visible: filterInput.text.length === 0
-                        text: qsTr("Filter by title, file, or text…")
+                        text: qsTr("Search all notes…")
                         color: theme.muted
                         font.pixelSize: Math.max(12, theme.baseTextSize)
                         elide: Text.ElideRight
@@ -142,7 +159,13 @@ Popup {
                         selectByMouse: true
                         clip: true
 
-                        onTextChanged: root.filterText = text
+                        Accessible.name: qsTr("Search all notes")
+                        onTextChanged: {
+                            root.openWhenReady = false
+                            root.filterText = text
+                            if (root.opened)
+                                debounce.restart()
+                        }
 
                         Keys.onUpPressed: function(event) {
                             if (notesList.count > 0) {
@@ -176,6 +199,12 @@ Popup {
                         }
 
                         Keys.onPressed: function(event) {
+                            if (event.key === Qt.Key_B && (event.modifiers & Qt.ControlModifier)
+                                && notesList.currentIndex >= 0 && !debounce.running) {
+                                backend.togglePin(root.filteredNotes[notesList.currentIndex].fileName)
+                                event.accepted = true
+                                return
+                            }
                             let cleanMods = event.modifiers & (Qt.ControlModifier | Qt.ShiftModifier | Qt.AltModifier | Qt.MetaModifier)
                             if (cleanMods === Qt.MetaModifier && event.key === Qt.Key_C) {
                                 root.copyInput()
@@ -217,6 +246,7 @@ Popup {
                 anchors.margins: 8
                 clip: true
                 spacing: 4
+                visible: !debounce.running
                 model: root.filteredNotes
                 highlightMoveDuration: 0
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -228,7 +258,7 @@ Popup {
 
                     readonly property bool selected: ListView.isCurrentItem
                     width: ListView.view ? ListView.view.width : 0
-                    height: 62
+                    height: Math.max(62, theme.baseTextSize * 4 + 15)
                     radius: theme.smallRadius
                     color: selected
                         ? theme.selection
@@ -239,7 +269,7 @@ Popup {
                     ColumnLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 10
-                        anchors.rightMargin: 10
+                        anchors.rightMargin: 42
                         anchors.topMargin: 6
                         anchors.bottomMargin: 6
                         spacing: 2
@@ -250,7 +280,8 @@ Popup {
 
                             Label {
                                 Layout.fillWidth: true
-                                text: rowDelegate.modelData.title || rowDelegate.modelData.fileName
+                                textFormat: Text.StyledText
+                                text: root.highlighted(rowDelegate.modelData.title || rowDelegate.modelData.fileName)
                                 color: rowDelegate.selected ? theme.selectionForeground : theme.foreground
                                 font.pixelSize: Math.max(12, theme.baseTextSize)
                                 font.bold: true
@@ -271,7 +302,8 @@ Popup {
                         Label {
                             Layout.fillWidth: true
                             visible: (rowDelegate.modelData.snippet || "") !== ""
-                            text: rowDelegate.modelData.snippet || ""
+                            textFormat: Text.StyledText
+                            text: root.highlighted(rowDelegate.modelData.snippet || "")
                             color: rowDelegate.selected
                                 ? Qt.rgba(theme.selectionForeground.r, theme.selectionForeground.g, theme.selectionForeground.b, 0.85)
                                 : theme.darkForeground
@@ -282,7 +314,8 @@ Popup {
 
                         Label {
                             Layout.fillWidth: true
-                            text: rowDelegate.modelData.fileName || ""
+                            textFormat: Text.StyledText
+                            text: root.highlighted(rowDelegate.modelData.fileName || "")
                             color: rowDelegate.selected
                                 ? Qt.rgba(theme.selectionForeground.r, theme.selectionForeground.g, theme.selectionForeground.b, 0.72)
                                 : theme.muted
@@ -293,6 +326,13 @@ Popup {
                         }
                     }
 
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: modelData.title + " " + modelData.snippet
+                    Accessible.selected: selected
+                    Accessible.onPressAction: {
+                        notesList.currentIndex = rowDelegate.index
+                        root.openCurrentNote()
+                    }
                     MouseArea {
                         id: rowMouse
                         anchors.fill: parent
@@ -302,6 +342,28 @@ Popup {
                             root.openCurrentNote()
                         }
                     }
+                    ToolButton {
+                        id: pinButton
+                        objectName: "pinButton"
+                        anchors.right: parent.right
+                        anchors.rightMargin: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 32
+                        height: 32
+                        padding: 0
+                        focusPolicy: Qt.NoFocus
+                        Accessible.name: rowDelegate.modelData.pinned ? qsTr("Unpin") : qsTr("Pin")
+                        ToolTip.visible: hovered
+                        ToolTip.text: Accessible.name + " (Ctrl+B)"
+                        onClicked: backend.togglePin(rowDelegate.modelData.fileName)
+                        contentItem: Label {
+                            text: rowDelegate.modelData.pinned ? "★" : "☆"
+                            font.pixelSize: 18
+                            color: rowDelegate.modelData.pinned || pinButton.hovered ? theme.accent : theme.darkForeground
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                        }
+                    }
                 }
             }
 
@@ -309,14 +371,14 @@ Popup {
                 objectName: "recentEmptyLabel"
                 anchors.centerIn: parent
                 width: parent.width - 40
-                visible: notesList.count === 0
+                visible: debounce.running || notesList.count === 0
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 color: theme.muted
                 font.pixelSize: Math.max(12, theme.baseTextSize)
-                text: (backend.recentNotes && backend.recentNotes.length > 0)
-                    ? qsTr("No matching notes")
-                    : qsTr("No saved notes in ~/Downloads/SCRATCHPAD yet")
+                textFormat: Text.PlainText
+                text: debounce.running || backend.searching ? qsTr("Searching…")
+                    : root.filterText ? qsTr("No matching notes") : qsTr("No saved notes in %1 yet").arg(backend.notesFolder)
             }
         }
 
@@ -349,7 +411,7 @@ Popup {
                 anchors.leftMargin: 12
                 anchors.rightMargin: 12
                 verticalAlignment: Text.AlignVCenter
-                text: qsTr("↑↓ Navigate · Enter Open · Esc Close")
+                text: qsTr("↑↓ Navigate · Enter Open · Ctrl+B Pin · Esc Close")
                 color: theme.muted
                 font.pixelSize: Math.max(10, theme.baseTextSize - 1)
                 elide: Text.ElideRight

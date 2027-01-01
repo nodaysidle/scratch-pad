@@ -91,6 +91,18 @@ PortalFilePicker::~PortalFilePicker() {
 }
 
 void PortalFilePicker::openTextFile() {
+    request(tr("Open text file"), false, false);
+}
+
+void PortalFilePicker::saveCopy() {
+    request(tr("Save a copy"), true, false);
+}
+
+void PortalFilePicker::chooseFolder() {
+    request(tr("Choose notes folder"), false, true);
+}
+
+void PortalFilePicker::request(const QString &title, bool save, bool folder) {
     if (m_inFlight)
         return;
 
@@ -141,15 +153,21 @@ void PortalFilePicker::openTextFile() {
     QVariantMap options;
     options.insert(QStringLiteral("handle_token"), token);
     options.insert(QStringLiteral("modal"), true);
-    options.insert(QStringLiteral("multiple"), false);
-    options.insert(QStringLiteral("filters"), QVariant::fromValue(filters));
+    if (save)
+        options.insert("current_name", "note.md");
+    else {
+        options.insert("multiple", false);
+        options.insert("directory", folder);
+    }
+    if (!folder)
+        options.insert("filters", QVariant::fromValue(filters));
 
     QDBusMessage call = QDBusMessage::createMethodCall(
         QLatin1String(kPortalService),
         QLatin1String(kPortalPath),
         QLatin1String(kFileChooserIface),
-        QStringLiteral("OpenFile"));
-    call << QString() << QStringLiteral("Open text file") << options;
+        save ? QStringLiteral("SaveFile") : QStringLiteral("OpenFile"));
+    call << QString() << title << options;
 
     QDBusPendingCall pending = bus.asyncCall(call);
     m_pendingCall = new QDBusPendingCallWatcher(pending, this);

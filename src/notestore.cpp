@@ -1,6 +1,7 @@
 #include "notestore.h"
 
 #include <QDir>
+#include <QSettings>
 #include <QFile>
 #include <QFileInfo>
 #include <QMutexLocker>
@@ -18,7 +19,27 @@
 
 namespace {
 
-constexpr qint64 kMaxFileBytes = 10LL * 1024LL * 1024LL; // 10 MiB
+constexpr qint64 kMaxFileBytes = NoteStore::MaxBytes;
+
+NoteStore::Revision revision(const struct stat &st) {
+    return {st.st_dev, st.st_ino, st.st_ctim.tv_sec, st.st_ctim.tv_nsec, st.st_size};
+}
+
+NoteStore::Revision revisionAt(int dir, const QByteArray &name) {
+    struct stat st {};
+    if (::fstatat(dir, name.constData(), &st, AT_SYMLINK_NOFOLLOW) == 0)
+        return revision(st);
+    return {};
+}
+
+NoteStore::SaveResult changedOnDisk() {
+    return {false, {}, {}, NoteStore::tr("File changed on disk"), {}, true};
+}
+
+NoteStore::SaveResult tooLarge() {
+    return {false, {}, {}, NoteStore::tr("Over 10 MiB. Shorten the note or save a separate copy.")};
+}
+
 constexpr int kPreviewReadBytes = 2048;
 constexpr int kMaxStemLength = 80;
 constexpr int kMaxCollisionSuffix = 100000;
@@ -84,7 +105,8 @@ QString resolveScratchDir(const QString &explicitDir) {
     if (!envDir.trimmed().isEmpty()) {
         return QDir::cleanPath(expandUserDir(envDir));
     }
-    return QDir::cleanPath(QDir::homePath() + QStringLiteral("/Downloads/SCRATCHPAD"));
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, "scratch-pad", "settings");
+    return settings.value("notes/directory", NoteStore::defaultDirectory()).toString();
 }
 
 // Trims up to 3 trailing bytes if a raw buffer ended in the middle of a UTF-8 sequence.
@@ -248,7 +270,7 @@ int openExistingRealDir(const QString &dirPath, int *outErrno, QString *outError
             *outErrno = ENOTDIR;
         }
         if (outError) {
-            *outError = QStringLiteral("Scratchpad path is not a directory");
+            *outError = NoteStore::tr("A file blocks the notes folder. Move it and retry.");
         }
         return -1;
     }
@@ -436,12 +458,13 @@ void extractTitleAndSnippet(const QString &preview,
     }
 }
 
-// Atomically writes payload to targetFileName inside dirFd with mode 0600,
+// Atomically writes payload to targetFileName inside dirFd with the chosen mode,
 // refusing symlinks and non-regular files.
 bool atomicWriteFileInDir(int dirFd,
                           const QByteArray &targetBytes,
                           const QByteArray &payload,
-                          QString *outError) {
+                          QString *outError, mode_t mode, NoteStore::Revision expected,
+                          bool *conflict, NoteStore::Revision *written) {
     QByteArray tempNameBytes;
     FdGuard tmpFd;
     const qint64 pid = static_cast<qint64>(::getpid());
@@ -480,9 +503,6 @@ bool atomicWriteFileInDir(int dirFd,
         }
     };
 
-    // Guarantee 0600 regardless of process umask.
-    (void)::fchmod(tmpFd.fd, 0600);
-
     QString writeError;
     if (!writeAll(tmpFd.fd, payload, &writeError)) {
         cleanupTemp();
@@ -492,6 +512,12 @@ bool atomicWriteFileInDir(int dirFd,
         return false;
     }
 
+    // Only expose the intended permissions after all bytes have been written.
+    if (::fchmod(tmpFd.fd, mode) != 0) {
+        *outError = NoteStore::tr("Could not preserve file permissions");
+        cleanupTemp();
+        return false;
+    }
     if (::fsync(tmpFd.fd) != 0) {
         const int err = errno;
         cleanupTemp();
@@ -531,7 +557,14 @@ bool atomicWriteFileInDir(int dirFd,
         }
     }
 
-    if (::renameat(dirFd, tempNameBytes.constData(), dirFd, targetBytes.constData()) != 0) {
+    if (revisionAt(dirFd, targetBytes) != expected) {
+        cleanupTemp();
+        *conflict = true;
+        return false;
+    }
+    const unsigned flags = expected.inode ? 0 : RENAME_NOREPLACE;
+    if (::renameat2(dirFd, tempNameBytes.constData(), dirFd, targetBytes.constData(), flags) != 0) {
+        *conflict = errno == EEXIST;
         const int err = errno;
         cleanupTemp();
         if (outError) {
@@ -540,6 +573,7 @@ bool atomicWriteFileInDir(int dirFd,
         return false;
     }
 
+    *written = revisionAt(dirFd, targetBytes);
     // Best-effort parent directory fsync for durability.
     (void)::fsync(dirFd);
     return true;
@@ -550,6 +584,41 @@ bool atomicWriteFileInDir(int dirFd,
 NoteStore::NoteStore(const QString &scratchDir, QObject *parent)
     : QObject(parent),
       m_scratchDir(resolveScratchDir(scratchDir)) {}
+
+QString NoteStore::defaultDirectory() {
+    return QDir::home().filePath(QStringLiteral("Downloads/SCRATCHPAD"));
+}
+
+bool NoteStore::chooseDirectory(const QString &path, QString *error) {
+    if (!qEnvironmentVariableIsEmpty("SCRATCHPAD_DIR")) {
+        *error = tr("SCRATCHPAD_DIR overrides the notes folder");
+        return false;
+    }
+    if (!QDir::isAbsolutePath(path)) {
+        *error = tr("Choose a writable folder");
+        return false;
+    }
+    FdGuard dir(ensureAndOpenRealDir(path, error));
+    if (dir.fd < 0)
+        return false;
+    if (::faccessat(dir.fd, ".", R_OK | W_OK | X_OK, 0) != 0) {
+        *error = tr("Choose a writable folder");
+        return false;
+    }
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, "scratch-pad", "settings");
+    settings.setValue("notes/directory", QDir::cleanPath(path));
+    settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        *error = tr("Cannot save folder preference");
+        return false;
+    }
+    m_scratchDir = QDir::cleanPath(path);
+    return true;
+}
+
+NoteStore::Revision NoteStore::revisionOf(const QString &path) {
+    return revisionAt(AT_FDCWD, QFile::encodeName(path));
+}
 
 QString NoteStore::scratchDir() const {
     return m_scratchDir;
@@ -653,7 +722,11 @@ bool NoteStore::isValidNoteFileName(const QString &fileName) {
 
 NoteStore::SaveResult NoteStore::saveNote(const QString &text,
                                           const QString &currentFileName,
-                                          const QDate &today) {
+                                          const QDate &today,
+                                          std::optional<Revision> expected) {
+    const auto payload = text.toUtf8();
+    if (payload.size() > MaxBytes)
+        return tooLarge();
     if (text.isEmpty() && currentFileName.isEmpty()) {
         return {true, {}, {}, {}};
     }
@@ -669,6 +742,10 @@ NoteStore::SaveResult NoteStore::saveNote(const QString &text,
     if (dirFd.fd < 0) {
         return {false, {}, {}, dirError};
     }
+
+    if (expected && !currentFileName.isEmpty()
+        && revisionAt(dirFd.fd, QFile::encodeName(currentFileName)) != *expected)
+        return changedOnDisk();
 
     QDate effectiveDate = today.isValid() ? today : QDate::currentDate();
     if (!currentFileName.isEmpty()) {
@@ -714,7 +791,13 @@ NoteStore::SaveResult NoteStore::saveNote(const QString &text,
     }
 
     QString writeError;
-    if (!atomicWriteFileInDir(dirFd.fd, targetBytes, text.toUtf8(), &writeError)) {
+    bool conflict = false;
+    Revision written;
+    if (!atomicWriteFileInDir(dirFd.fd, targetBytes, payload, &writeError, 0600,
+                              targetFileName == currentFileName
+                                  ? expected.value_or(revisionAt(dirFd.fd, targetBytes)) : Revision{}, &conflict, &written)) {
+        if (conflict)
+            return changedOnDisk();
         return {false, {}, {}, writeError};
     }
 
@@ -724,17 +807,26 @@ NoteStore::SaveResult NoteStore::saveNote(const QString &text,
         const QByteArray oldBytes = QFile::encodeName(currentFileName);
         struct stat oldSt {};
         if (::fstatat(dirFd.fd, oldBytes.constData(), &oldSt, AT_SYMLINK_NOFOLLOW) == 0 &&
-            S_ISREG(oldSt.st_mode)) {
+            S_ISREG(oldSt.st_mode) && (!expected || revision(oldSt) == *expected)) {
             (void)::unlinkat(dirFd.fd, oldBytes.constData(), 0);
             (void)::fsync(dirFd.fd);
         }
     }
 
     const QString fullPath = QDir(m_scratchDir).filePath(targetFileName);
-    return {true, targetFileName, fullPath, {}};
+    return {true, targetFileName, fullPath, {}, written};
 }
 
-NoteStore::SaveResult NoteStore::saveExternalFile(const QString &localPath, const QString &text) {
+NoteStore::SaveResult NoteStore::saveExternalFile(const QString &localPath, const QString &text,
+                                                   std::optional<Revision> expected, const QString &newline,
+                                                   bool bom, bool exportOnly) {
+    QByteArray payload = text.toUtf8();
+    if (newline != "\n")
+        payload.replace("\n", newline.toUtf8());
+    if (bom)
+        payload.prepend("\xef\xbb\xbf");
+    if (payload.size() > MaxBytes && (!exportOnly || !expected || expected->inode))
+        return tooLarge();
     if (localPath.trimmed().isEmpty()) {
         return {false, {}, {}, QStringLiteral("No file path provided")};
     }
@@ -786,14 +878,19 @@ NoteStore::SaveResult NoteStore::saveExternalFile(const QString &localPath, cons
     }
 
     QString writeError;
-    if (!atomicWriteFileInDir(dirFd.fd, targetBytes, text.toUtf8(), &writeError)) {
+    bool conflict = false;
+    Revision written;
+    if (!atomicWriteFileInDir(dirFd.fd, targetBytes, payload, &writeError, st.st_ino ? st.st_mode & 0777 : 0600,
+                              expected.value_or(revision(st)), &conflict, &written)) {
+        if (conflict)
+            return changedOnDisk();
         return {false, {}, {}, writeError};
     }
 
-    return {true, fileName, absPath, {}};
+    return {true, fileName, absPath, {}, written};
 }
 
-QList<NoteStore::RecentNote> NoteStore::listRecentNotes() const {
+QList<NoteStore::RecentNote> NoteStore::listRecentNotes(const std::atomic_bool *cancel) const {
     QMutexLocker locker(&m_mutex);
 
     int err = 0;
@@ -817,6 +914,8 @@ QList<NoteStore::RecentNote> NoteStore::listRecentNotes() const {
     const QDir baseDir(m_scratchDir);
 
     while (const struct dirent *ent = ::readdir(dir.dir)) {
+        if (cancel && cancel->load())
+            return {};
         const char *rawName = ent->d_name;
         if (!rawName || rawName[0] == '.') {
             continue;
@@ -934,7 +1033,11 @@ NoteStore::ReadResult NoteStore::readNoteFile(const QString &fileName) const {
         return {false, {}, decodeErr};
     }
 
-    return {true, decoded, {}};
+    struct stat after {};
+    if (::fstat(fileFd.fd, &after) != 0 || revision(st) != revision(after))
+        return {false, {}, tr("File changed while opening. Try again.")};
+    const QString newline = raw.contains("\r\n") ? "\r\n" : raw.contains('\r') ? "\r" : "\n";
+    return {true, decoded, {}, revision(after), newline, raw.startsWith("\xef\xbb\xbf")};
 }
 
 NoteStore::ReadResult NoteStore::readExternalFile(const QString &localPath) const {
@@ -978,5 +1081,9 @@ NoteStore::ReadResult NoteStore::readExternalFile(const QString &localPath) cons
         return {false, {}, decodeErr};
     }
 
-    return {true, decoded, {}};
+    struct stat after {};
+    if (::fstat(fileFd.fd, &after) != 0 || revision(st) != revision(after))
+        return {false, {}, tr("File changed while opening. Try again.")};
+    const QString newline = raw.contains("\r\n") ? "\r\n" : raw.contains('\r') ? "\r" : "\n";
+    return {true, decoded, {}, revision(after), newline, raw.startsWith("\xef\xbb\xbf")};
 }

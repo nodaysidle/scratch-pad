@@ -5,6 +5,8 @@
 #include "notestore.h"
 
 #include <QObject>
+#include <memory>
+#include <QSettings>
 #include <QString>
 #include <QTimer>
 #include <QVariantList>
@@ -13,6 +15,11 @@
 class Backend : public QObject {
     Q_OBJECT
 
+    Q_PROPERTY(bool conflict READ conflict NOTIFY conflictChanged)
+    Q_PROPERTY(bool searching READ searching NOTIFY recentNotesChanged)
+    Q_PROPERTY(bool hasNotes READ hasNotes NOTIFY recentNotesChanged)
+    Q_PROPERTY(QString notesFolder READ notesFolder NOTIFY folderChanged)
+    Q_PROPERTY(bool external READ external NOTIFY currentFilePathChanged)
     Q_PROPERTY(QString currentFileName READ currentFileName NOTIFY currentFileNameChanged)
     Q_PROPERTY(QString currentFilePath READ currentFilePath NOTIFY currentFilePathChanged)
     Q_PROPERTY(QString saveState READ saveState NOTIFY saveStateChanged)
@@ -25,7 +32,27 @@ class Backend : public QObject {
 
 public:
     explicit Backend(NoteStore *store, FilePicker *picker, QObject *parent = nullptr);
-    ~Backend() override = default;
+    ~Backend() override;
+    bool conflict() const { return m_conflict; }
+    bool searching() const { return m_searching; }
+    bool hasNotes() const { return m_hasNotes; }
+    QString notesFolder() const { return m_store ? m_store->scratchDir() : QString(); }
+    bool external() const { return !m_externalFilePath.isEmpty(); }
+    Q_INVOKABLE void requestImport();
+    Q_INVOKABLE void requestReplacement();
+    Q_INVOKABLE void requestCopy();
+    Q_INVOKABLE void requestFolder();
+    Q_INVOKABLE void resetFolder();
+    Q_INVOKABLE void showFolder();
+    Q_INVOKABLE void reloadConflict();
+    Q_INVOKABLE void overwriteConflict();
+    Q_INVOKABLE void searchNotes(const QString &query);
+    Q_INVOKABLE void cancelSearch();
+    Q_INVOKABLE void togglePin(const QString &fileName);
+    Q_INVOKABLE void rememberPosition(int pos, double scroll);
+    Q_INVOKABLE QVariantMap position() const;
+    Q_INVOKABLE QVariantMap lineEdit(const QString &command, int start, int end) const;
+    Q_INVOKABLE QString timestamp() const;
 
     QString currentFileName() const;
     QString currentFilePath() const;
@@ -43,12 +70,12 @@ public:
     Q_INVOKABLE void newNote();
     Q_INVOKABLE void requestOpenExternal();
     Q_INVOKABLE void confirmExternalReplace(const QString &content);
-    Q_INVOKABLE void openExternalPath(const QString &localPath);
     Q_INVOKABLE void openFilePath(const QString &localPath);
     Q_INVOKABLE void refreshRecentNotes();
     Q_INVOKABLE void openRecentNote(const QString &fileName);
     Q_INVOKABLE void dismissError();
     Q_INVOKABLE void retryLastAction();
+    Q_INVOKABLE void copyDraft() { copyAll(m_currentText); }
     Q_INVOKABLE void copyAll(const QString &text);
     Q_INVOKABLE void copyCurrentFilePath();
 
@@ -60,6 +87,9 @@ public:
     Q_INVOKABLE void applyEditUndoable(QObject *quickDoc, int from, int to, const QString &replacement);
 
 signals:
+    void leavingNote();
+    void conflictChanged();
+    void folderChanged();
     void currentFileNameChanged();
     void currentFilePathChanged();
     void saveStateChanged();
@@ -81,11 +111,15 @@ private:
         Save,
         NewNote,
         OpenRecentNote,
-        OpenExternalPath,
         OpenFilePath,
         CopyCurrentFilePath,
     };
 
+    enum class Pick { None, Open, Import, Replace, Copy, Folder };
+    void pick(Pick action);
+    void switchFolder(const QString &path);
+    void loadRevision(const NoteStore::ReadResult &result);
+    void setConflict(bool value);
     void handleFileSelected(const QString &localPath);
     void recomputeState();
     void setCurrentFile(const QString &fileName, const QString &filePath);
@@ -98,6 +132,18 @@ private:
     NoteStore *m_store = nullptr;
     FilePicker *m_picker = nullptr;
 
+    Pick m_pick = Pick::None;
+    QString m_pickPath;
+    bool m_conflict = false;
+    bool m_searching = false;
+    bool m_hasNotes = false;
+    bool m_bom = false;
+    QString m_newline = "\n";
+    NoteStore::Revision m_revision;
+    QString m_query;
+    QHash<QString, QVariantMap> m_positions;
+    std::shared_ptr<std::atomic_bool> m_cancel;
+    QSettings m_settings{QSettings::IniFormat, QSettings::UserScope, "scratch-pad", "settings"};
     QString m_currentText;
     QString m_savedText;
     QString m_currentFileName;

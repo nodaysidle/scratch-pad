@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(scratch-pad VERSION 0.3.2 LANGUAGES CXX)
+project(scratch-pad VERSION 0.5.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 DBus Network Test)
+find_package(Qt6 REQUIRED COMPONENTS Concurrent Core Gui Qml Quick QuickControls2 DBus Network Test)
 
 add_library(scratch_pad_core STATIC
   src/filepicker.h
@@ -34,6 +34,7 @@ add_library(scratch_pad_core STATIC
 target_include_directories(scratch_pad_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(scratch_pad_core PUBLIC
   Qt6::Core
+  Qt6::Concurrent
   Qt6::Gui
   Qt6::Qml
   Qt6::Quick

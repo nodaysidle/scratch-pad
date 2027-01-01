@@ -289,3 +289,42 @@ void EditorHelper::applyEditUndoable(QQuickTextDocument *doc,
     }
     cursor.endEditBlock();
 }
+
+EditorHelper::EditResult EditorHelper::lineEdit(const QString &text, const QString &command, int start, int end) {
+    start = clampPos(start, text.size());
+    end = clampPos(end, text.size());
+    const int first = lineStartOf(text, start);
+    const int last = lineEndOf(text, end > start ? end - 1 : end);
+    const QString block = text.mid(first, last - first);
+    if (command == "duplicate") {
+        const int offset = block.size() + 1;
+        return {true, last, last, '\n' + block, start + offset, end + offset};
+    }
+    if (command == "up" && first > 0) {
+        const int before = lineStartOf(text, first - 1);
+        const int delta = first - before;
+        return {true, before, last, block + '\n' + text.mid(before, delta - 1),
+                start - delta, end - delta};
+    }
+    if (command == "down" && last < text.size()) {
+        const int after = lineEndOf(text, last + 1);
+        const int delta = after - last;
+        return {true, first, after, text.mid(last + 1, delta - 1) + '\n' + block,
+                start + delta, qMin(after, end + delta)};
+    }
+    if (command != "check")
+        return {};
+
+    static const QRegularExpression task(QStringLiteral(R"(^(\s*)([-*+] |\d+[.)] )?(\[[ xX]\] ?)?(.*)$)"));
+    QStringList lines = block.split('\n');
+    for (QString &line : lines) {
+        const auto m = task.match(line);
+        const QString marker = m.captured(2).isEmpty() ? QStringLiteral("- ") : m.captured(2);
+        const bool checked = m.captured(3).contains('x', Qt::CaseInsensitive);
+        const bool create = m.captured(3).isEmpty();
+        line = m.captured(1) + marker + (checked || create ? "[ ] " : "[x] ") + m.captured(4);
+    }
+    const auto replacement = lines.join('\n');
+    const int offset = replacement.size() - block.size();
+    return {true, first, last, replacement, start == end ? start + offset : start, end + offset};
+}

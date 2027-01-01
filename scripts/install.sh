@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build and install Scratch Pad for the current user.
 # Usage: ./scripts/install.sh              build and install under ~/.local
-#        ./scripts/install.sh --uninstall  remove installed files (notes stay in ~/Downloads/SCRATCHPAD/)
+#        ./scripts/install.sh --uninstall  remove installed files (notes stay in their folder)
 # Set PREFIX to install elsewhere, e.g. PREFIX=/usr/local ./scripts/install.sh
 set -euo pipefail
 
@@ -31,7 +31,7 @@ if [ "${1:-}" = "--uninstall" ]; then
     "$PREFIX/share/licenses/$SLUG/LICENSE"
   rmdir "$PREFIX/share/licenses/$SLUG" 2>/dev/null || true
   refresh
-  echo "Removed Scratch Pad from $PREFIX. Your notes stay in ~/Downloads/SCRATCHPAD/."
+  echo "Removed Scratch Pad from $PREFIX. Your notes stay in their folder."
   exit 0
 fi
 

@@ -1,121 +1,88 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 
 Rectangle {
     id: root
     objectName: "errorBanner"
-
     signal retryClicked()
     signal dismissClicked()
-
-    readonly property bool hasError: backend.errorMessage !== ""
-
-    visible: hasError
-    implicitHeight: hasError ? Math.max(38, contentRow.implicitHeight + 12) : 0
+    signal resolveRequested(bool overwrite)
+    visible: backend.errorMessage !== ""
+    implicitHeight: visible ? content.implicitHeight + 12 : 0
     color: Qt.rgba(theme.red.r, theme.red.g, theme.red.b, 0.12)
 
-    RowLayout {
-        id: contentRow
-        anchors.fill: parent
-        anchors.leftMargin: 16
-        anchors.rightMargin: 12
-        anchors.topMargin: 5
-        anchors.bottomMargin: 6
-        spacing: 10
-
-        Label {
-            id: messageLabel
+    component Action: Basic.Button {
+        id: button
+        font.pixelSize: Math.max(12, Math.min(15, theme.baseTextSize))
+        horizontalPadding: 7
+        implicitHeight: 28
+        palette.buttonText: theme.foreground
+        background: Rectangle {
+            color: button.hovered ? theme.selection : theme.darkBackground
+            border.width: 1
+            border.color: button.activeFocus ? theme.accent : theme.muted
+            radius: theme.smallRadius
+        }
+    }
+    ColumnLayout {
+        id: content
+        width: parent.width - 24
+        x: 12
+        y: 6
+        spacing: 4
+        Basic.Label {
             objectName: "errorMessage"
             Layout.fillWidth: true
-            Layout.alignment: Qt.AlignVCenter
             text: backend.errorMessage
+            textFormat: Text.PlainText
             color: theme.foreground
             font.pixelSize: Math.max(12, theme.baseTextSize)
             wrapMode: Text.Wrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            Accessible.role: Accessible.AlertMessage
+            ToolTip.visible: hover.hovered
+            ToolTip.text: text
+            HoverHandler { id: hover }
         }
-
-        Button {
-            id: retryButton
-            objectName: "retryButton"
-            visible: backend.hasRetry
-            Layout.alignment: Qt.AlignVCenter
-            implicitHeight: 28
-            leftPadding: 12
-            rightPadding: 12
-            topPadding: 0
-            bottomPadding: 0
-            topInset: 0
-            bottomInset: 0
-            text: qsTr("Retry")
-            Material.roundedScale: theme.smallRadius
-            focusPolicy: Qt.NoFocus
-            onClicked: root.retryClicked()
-
-            background: Rectangle {
-                radius: theme.smallRadius
-                color: retryButton.down
-                    ? Qt.rgba(theme.red.r, theme.red.g, theme.red.b, 0.30)
-                    : retryButton.hovered
-                        ? Qt.rgba(theme.red.r, theme.red.g, theme.red.b, 0.22)
-                        : Qt.rgba(theme.red.r, theme.red.g, theme.red.b, 0.14)
-                border.width: 1
-                border.color: theme.red
+        Flow {
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            spacing: 4
+            Action {
+                objectName: "retryButton"
+                visible: backend.hasRetry && !backend.conflict
+                text: qsTr("Retry")
+                onClicked: root.retryClicked()
             }
-
-            contentItem: Label {
-                text: retryButton.text
-                font.pixelSize: Math.max(12, theme.baseTextSize)
-                font.weight: Font.Medium
-                color: theme.foreground
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+            Action {
+                visible: backend.dirty && !backend.conflict
+                text: qsTr("Copy note")
+                onClicked: backend.copyDraft()
             }
-        }
-
-        Button {
-            id: dismissButton
-            objectName: "dismissButton"
-            Layout.alignment: Qt.AlignVCenter
-            implicitHeight: 28
-            leftPadding: 12
-            rightPadding: 12
-            topPadding: 0
-            bottomPadding: 0
-            topInset: 0
-            bottomInset: 0
-            text: qsTr("Dismiss")
-            Material.roundedScale: theme.smallRadius
-            focusPolicy: Qt.NoFocus
-            onClicked: root.dismissClicked()
-
-            background: Rectangle {
-                radius: theme.smallRadius
-                color: dismissButton.down
-                    ? Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.14)
-                    : dismissButton.hovered
-                        ? Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.08)
-                        : "transparent"
-                border.width: 1
-                border.color: Qt.rgba(theme.muted.r, theme.muted.g, theme.muted.b, 0.45)
+            Action {
+                visible: backend.dirty
+                text: qsTr("Save a copy")
+                onClicked: backend.requestCopy()
             }
-
-            contentItem: Label {
-                text: dismissButton.text
-                font.pixelSize: Math.max(12, theme.baseTextSize)
-                color: theme.foreground
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+            Action {
+                visible: backend.conflict
+                text: qsTr("Reload")
+                onClicked: root.resolveRequested(false)
+            }
+            Action {
+                visible: backend.conflict
+                text: qsTr("Overwrite")
+                onClicked: root.resolveRequested(true)
+            }
+            Action {
+                objectName: "dismissButton"
+                visible: !backend.conflict
+                text: qsTr("Dismiss")
+                onClicked: root.dismissClicked()
             }
         }
-    }
-
-    Rectangle {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: 1
-        color: theme.red
     }
 }

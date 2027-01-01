@@ -13,6 +13,8 @@ public:
     ~FilePicker() override = default;
 
     virtual void openTextFile() = 0;
+    virtual void saveCopy() = 0;
+    virtual void chooseFolder() = 0;
 
 signals:
     void fileSelected(const QString &localPath);

@@ -19,6 +19,17 @@ ApplicationWindow {
     Material.background: theme.background
     Material.foreground: theme.foreground
 
+    property bool focusMode: false
+    readonly property bool canEdit: !confirmDialog.visible && !helpOverlay.visible &&
+                                    !fontPopup.visible && !recentNotesOverlay.visible
+    function editLines(command) {
+        const edit = backend.lineEdit(command, editor.selectionStart, editor.selectionEnd)
+        if (edit.changed) {
+            backend.applyEditUndoable(editor.textDocument, edit.from, edit.to, edit.replacement)
+            editor.select(edit.selStart, edit.selEnd)
+        }
+    }
+
     property bool forceClose: false
     property bool suppressTextEdit: false
     property string confirmMode: ""
@@ -171,7 +182,7 @@ ApplicationWindow {
             return
         }
         if (fontPopup.visible) {
-            fontPopup.close()
+            fontPopup.cancelPreview()
             return
         }
         if (helpOverlay.opened) {
@@ -186,7 +197,11 @@ ApplicationWindow {
             findBar.closeAndFocusMatch()
             return
         }
-        if (backend.errorMessage !== "") {
+        if (focusMode) {
+            focusMode = false
+            return
+        }
+        if (backend.errorMessage !== "" && !backend.conflict) {
             backend.dismissError()
             focusEditor()
             return
@@ -215,6 +230,10 @@ ApplicationWindow {
     }
 
     onClosing: function(close) {
+        if (confirmDialog.visible && !forceClose) {
+            close.accepted = false
+            return
+        }
         if (backend.dirty && !forceClose) {
             if (!backend.saveNow()) {
                 close.accepted = false
@@ -225,6 +244,10 @@ ApplicationWindow {
 
     Connections {
         target: backend
+
+        function onLeavingNote() {
+            backend.rememberPosition(editor.cursorPosition, editorFlickable.contentY)
+        }
 
         function onResetEditorRequested(text) {
             win.suppressTextEdit = true
@@ -241,8 +264,10 @@ ApplicationWindow {
         function onLoadExistingNoteRequested(text) {
             win.suppressTextEdit = true
             editor.text = text
-            editor.cursorPosition = 0
-            editorFlickable.contentY = 0
+            const last = backend.position()
+            editor.cursorPosition = Math.min(editor.length, last.cursor || 0)
+            editorFlickable.contentY = Math.max(0, Math.min(last.scroll || 0,
+                                                editorFlickable.contentHeight - editorFlickable.height))
             win.suppressTextEdit = false
             if (findBar.visible) {
                 win.updateFindMatches(findBar.query, findBar.caseSensitive, 0, false)
@@ -267,8 +292,8 @@ ApplicationWindow {
             win.pendingReplaceContent = content
             confirmDialog.openPrompt(
                 qsTr("Replace current note?"),
-                qsTr("Open \"%1\" and replace the current note? You can press Ctrl+Z afterwards to restore it.").arg(fileName),
-                qsTr("Replace"),
+                qsTr("Overwrite %1 with the contents of %2?").arg(backend.currentFileName || qsTr("this draft")).arg(fileName),
+                qsTr("Overwrite"),
                 qsTr("Cancel")
             )
         }
@@ -276,11 +301,34 @@ ApplicationWindow {
 
     // Window-scoped keyboard shortcuts (zero bare single-letter shortcuts;
     // Meta+C/V support direct Cmd+C/V alongside Omarchy Super+C/V -> Ctrl+C/V and Ctrl/Shift+Insert).
-    Shortcut { sequence: "Ctrl+S"; onActivated: backend.saveNow() }
-    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: backend.copyCurrentFilePath() }
-    Shortcut { sequence: "Ctrl+N"; onActivated: backend.newNote() }
+    Shortcut { sequence: "Ctrl+Shift+O"; enabled: win.canEdit; onActivated: backend.requestImport() }
+    Shortcut { sequence: "Ctrl+Alt+O"; enabled: win.canEdit; onActivated: backend.requestReplacement() }
+    Shortcut { sequence: "Ctrl+Alt+S"; enabled: win.canEdit; onActivated: backend.requestCopy() }
+    Shortcut { sequence: "Ctrl+Shift+D"; enabled: win.canEdit; onActivated: backend.requestFolder() }
+    Shortcut { sequence: "Ctrl+Alt+D"; enabled: win.canEdit; onActivated: backend.resetFolder() }
+    Shortcut { sequence: "Ctrl+Shift+E"; enabled: win.canEdit; onActivated: backend.showFolder() }
+    Shortcut { sequence: "Ctrl+Shift+F"; enabled: win.canEdit; onActivated: { win.focusMode = !win.focusMode; win.focusEditor() } }
+    Shortcut { sequence: "Ctrl+D"; enabled: editor.activeFocus; onActivated: win.editLines("duplicate") }
+    Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: editor.activeFocus; onActivated: win.editLines("check") }
+    Shortcut { sequence: "Alt+Up"; enabled: editor.activeFocus; onActivated: win.editLines("up") }
+    Shortcut { sequence: "Alt+Down"; enabled: editor.activeFocus; onActivated: win.editLines("down") }
+    Shortcut {
+        sequence: "Ctrl+T"
+        enabled: editor.activeFocus
+        onActivated: {
+            const offset = editor.selectionStart
+            const stamp = backend.timestamp()
+            backend.applyEditUndoable(editor.textDocument, offset, editor.selectionEnd, stamp)
+            editor.cursorPosition = offset + stamp.length
+        }
+    }
+    Shortcut { sequence: "F3"; enabled: win.canEdit; onActivated: findBar.visible ? findBar.stepNext() : win.openFindBar() }
+    Shortcut { sequence: "Shift+F3"; enabled: win.canEdit; onActivated: findBar.visible ? findBar.stepPrevious() : win.openFindBar() }
+    Shortcut { sequence: "Ctrl+S"; enabled: win.canEdit; onActivated: backend.saveNow() }
+    Shortcut { sequence: "Ctrl+Shift+S"; enabled: win.canEdit; onActivated: backend.copyCurrentFilePath() }
+    Shortcut { sequence: "Ctrl+N"; enabled: win.canEdit; onActivated: backend.newNote() }
     Shortcut { sequence: "Ctrl+P"; onActivated: win.toggleRecentNotes() }
-    Shortcut { sequence: "Ctrl+O"; onActivated: backend.requestOpenExternal() }
+    Shortcut { sequence: "Ctrl+O"; enabled: win.canEdit; onActivated: backend.requestOpenExternal() }
     Shortcut { sequence: "Ctrl+F"; onActivated: win.openFindBar() }
     Shortcut { sequence: "Ctrl+C"; onActivated: win.handleCopy() }
     Shortcut { sequence: "Ctrl+Insert"; onActivated: win.handleCopy() }
@@ -314,6 +362,13 @@ ApplicationWindow {
             ErrorBanner {
                 id: errorBanner
                 Layout.fillWidth: true
+                onResolveRequested: function(overwrite) {
+                    win.confirmMode = overwrite ? "overwrite" : "reload"
+                    confirmDialog.openPrompt(qsTr("File changed on disk"),
+                        overwrite ? qsTr("Overwrite the changes in %1?").arg(backend.currentFileName)
+                                  : qsTr("Discard your edits and reload %1?").arg(backend.currentFileName),
+                        overwrite ? qsTr("Overwrite") : qsTr("Reload"), qsTr("Cancel"))
+                }
                 onRetryClicked: {
                     backend.retryLastAction()
                     win.focusEditor()
@@ -327,6 +382,7 @@ ApplicationWindow {
             Flickable {
                 id: editorFlickable
                 objectName: "editorFlickable"
+                Layout.topMargin: Math.min(12, Math.round(win.height * 0.035))
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -339,6 +395,8 @@ ApplicationWindow {
                 TextArea.flickable: TextArea {
                     id: editor
                     objectName: "editor"
+                    Accessible.name: qsTr("Note")
+                    textFormat: TextEdit.PlainText
                     wrapMode: TextEdit.Wrap
                     font.family: theme.editorFontFamily
                     font.pixelSize: theme.editorFontSize
@@ -353,6 +411,38 @@ ApplicationWindow {
                     activeFocusOnTab: false
                     persistentSelection: findBar.visible
                     tabStopDistance: font.pixelSize * 2
+
+                    // Paint only visible matches. Document formatting and undo stay untouched.
+                    Repeater {
+                        model: {
+                            if (!findBar.visible || !findBar.matchCount)
+                                return []
+                            const y = editorFlickable.contentY
+                            const first = editor.positionAt(0, y)
+                            const last = editor.positionAt(editor.width, y + editorFlickable.height)
+                            let visible = []
+                            const matches = findBar.matches
+                            for (let i = 0; i < matches.length && visible.length < 400; ++i) {
+                                if (matches[i].start > last)
+                                    break
+                                if (matches[i].end >= first)
+                                    visible.push(i)
+                            }
+                            return visible
+                        }
+                        delegate: Rectangle {
+                            required property int modelData
+                            readonly property var match: findBar.matches[modelData]
+                            readonly property rect from: editor.positionToRectangle(match ? match.start : 0)
+                            readonly property rect to: editor.positionToRectangle(match ? match.end : 0)
+                            x: Math.min(from.x, to.x)
+                            y: from.y + from.height - height
+                            width: from.y === to.y ? Math.abs(to.x - from.x) : 0
+                            height: modelData === findBar.currentIndex ? 2 : 1
+                            color: theme.accent
+                            opacity: modelData === findBar.currentIndex ? 1 : 0.6
+                        }
+                    }
 
                     onTextChanged: {
                         if (win.suppressTextEdit)
@@ -410,8 +500,8 @@ ApplicationWindow {
             StatusBar {
                 id: statusBar
                 Layout.fillWidth: true
-                Layout.preferredHeight: 32
-                visible: !findBar.visible
+                visible: !findBar.visible && !win.focusMode
+                onRecentRequested: win.toggleRecentNotes()
                 onFindRequested: win.openFindBar()
                 onOpenRequested: {
                     backend.requestOpenExternal()
@@ -477,6 +567,12 @@ ApplicationWindow {
             if (win.confirmMode === "close") {
                 win.forceClose = true
                 win.close()
+            } else if (win.confirmMode === "reload") {
+                backend.reloadConflict()
+                win.focusEditor()
+            } else if (win.confirmMode === "overwrite") {
+                backend.overwriteConflict()
+                win.focusEditor()
             } else if (win.confirmMode === "replace") {
                 let content = win.pendingReplaceContent
                 win.pendingReplaceContent = ""

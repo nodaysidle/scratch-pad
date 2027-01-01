@@ -381,6 +381,43 @@ private slots:
         QVERIFY(!store.saveExternalFile(QDir(symDir).filePath(QStringLiteral("note.md")), QStringLiteral("NOPE")).ok);
         QVERIFY(QDir(realDir).entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty());
     }
+
+    void sizeAndRevisionGuards() {
+        QTemporaryDir tmp;
+        NoteStore store(tmp.path());
+        QString content = "Title\n" + QString(NoteStore::MaxBytes - 7, 'a');
+        auto result = store.saveNote(content, {});
+        QVERIFY(result.ok);
+        result = store.saveNote(content + "b", result.fileName, QDate::currentDate(), result.revision);
+        QVERIFY(result.ok);
+        QCOMPARE(store.readNoteFile(result.fileName).text.size(), NoteStore::MaxBytes);
+        QVERIFY(!store.saveNote(content + "é", result.fileName).ok);
+        QVERIFY(!store.saveExternalFile(tmp.filePath("big"), content + "ab").ok);
+        QVERIFY(writeRawFile(result.filePath, "changed"));
+        const auto renamed = store.saveNote("Other title", result.fileName, QDate::currentDate(), result.revision);
+        QVERIFY(!renamed.ok && renamed.conflict);
+        QCOMPARE(readRawFile(result.filePath), "changed");
+    }
+
+    void externalRoundTrip() {
+        QTemporaryDir tmp;
+        NoteStore store(tmp.path());
+        const QString path = tmp.filePath("shared.md");
+        QVERIFY(writeRawFile(path, "\xef\xbb\xbfTitle\r\nHello\r\n"));
+        QVERIFY(::chmod(QFile::encodeName(path).constData(), 0644) == 0);
+        const auto loaded = store.readExternalFile(path);
+        QVERIFY(loaded.ok);
+        const auto result = store.saveExternalFile(path, loaded.text + "More\n", loaded.revision,
+                                                    loaded.newline, loaded.bom);
+        QVERIFY(result.ok);
+        QCOMPARE(readRawFile(path), "\xef\xbb\xbfTitle\r\nHello\r\nMore\r\n");
+        struct stat st {};
+        QVERIFY(::stat(QFile::encodeName(path).constData(), &st) == 0);
+        QCOMPARE(st.st_mode & 0777, mode_t(0644));
+        QVERIFY(!store.saveExternalFile(path, "old", loaded.revision).ok);
+        QVERIFY(!store.saveExternalFile(path, "new", NoteStore::Revision{}).ok);
+    }
+
 };
 
 QTEST_GUILESS_MAIN(NoteStoreTests)

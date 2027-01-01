@@ -16,6 +16,7 @@ public:
         int selEnd = 0;
     };
 
+    static EditResult lineEdit(const QString &text, const QString &command, int start, int end);
     static EditResult computeIndent(const QString &text, int selStart, int selEnd, bool outdent);
     static EditResult computeEnter(const QString &text, int selStart, int selEnd);
     static QVariantList findMatches(const QString &text, const QString &query, bool caseSensitive);

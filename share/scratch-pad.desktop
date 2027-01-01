@@ -2,6 +2,8 @@
 Type=Application
 Name=Scratch Pad
 Comment=Fast, focused scratch pad that saves as you type
+Comment[da]=En enkel notesblok, der gemmer, mens du skriver
+Comment[ar]=مفكرة سريعة تحفظ تلقائياً أثناء الكتابة
 Exec=scratch-pad %f
 Icon=scratch-pad
 Terminal=false

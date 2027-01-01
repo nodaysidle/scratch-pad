@@ -85,6 +85,10 @@ public:
     }
     QString monoFamily() const { return m_monoFamily; }
 
+    Q_INVOKABLE bool hasIcon(const QString &name) const;
+    Q_INVOKABLE QStringList fontChoices(bool fixedOnly) const;
+    Q_INVOKABLE void beginFontPreview();
+    Q_INVOKABLE void endFontPreview(bool accept);
     Q_INVOKABLE void setEditorFontFamily(const QString &family);
     Q_INVOKABLE void setEditorFontSize(int pixels);
     Q_INVOKABLE void resetEditorFont();
@@ -117,6 +121,8 @@ private:
     int m_zoomDelta = 0;
     QString m_monoFamily;
     QSettings m_settings;
+    QString m_previewFamily;
+    int m_previewSize = 0, m_previewZoom = 0;
     QString m_editorFamily;
     int m_editorSize = 0;
     QFileSystemWatcher m_watcher;

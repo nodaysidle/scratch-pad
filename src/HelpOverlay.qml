@@ -28,7 +28,7 @@ Popup {
         radius: theme.radius
     }
 
-    onOpened: helpContent.forceActiveFocus()
+    onOpened: { scroll.contentY = 0; helpContent.forceActiveFocus() }
     onClosed: root.overlayClosed()
 
     contentItem: ColumnLayout {
@@ -39,6 +39,19 @@ Popup {
         LayoutMirroring.childrenInherit: true
 
         Keys.onPressed: function(event) {
+            const bottom = Math.max(0, scroll.contentHeight - scroll.height)
+            const steps = {}
+            steps[Qt.Key_Up] = -32
+            steps[Qt.Key_Down] = 32
+            steps[Qt.Key_PageUp] = -scroll.height * 0.85
+            steps[Qt.Key_PageDown] = scroll.height * 0.85
+            steps[Qt.Key_Home] = -bottom
+            steps[Qt.Key_End] = bottom
+            if (event.key in steps) {
+                scroll.contentY = Math.min(bottom, Math.max(0, scroll.contentY + steps[event.key]))
+                event.accepted = true
+                return
+            }
             if (event.key === Qt.Key_Escape
                 || event.key === Qt.Key_F1
                 || ((event.modifiers & Qt.ControlModifier)
@@ -71,6 +84,7 @@ Popup {
 
                 Button {
                     id: closeHelpButton
+                    Accessible.name: qsTr("Close help")
                     objectName: "closeHelpButton"
                     Layout.preferredWidth: 26
                     Layout.preferredHeight: 26
@@ -112,13 +126,15 @@ Popup {
 
         // Scrollable shortcut table so it remains readable even in a 360x200 tile.
         Flickable {
+            id: scroll
+            objectName: "helpScroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             contentWidth: width
             contentHeight: shortcutList.implicitHeight + 24
             boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOn }
 
             ColumnLayout {
                 id: shortcutList
@@ -137,6 +153,22 @@ Popup {
                         { keys: "Ctrl+N", action: qsTr("New fresh note") },
                         { keys: "Ctrl+P", action: qsTr("Open recent notes") },
                         { keys: "Ctrl+O", action: qsTr("Open text file") },
+                        { keys: "Ctrl+Shift+O", action: qsTr("Import as a new note") },
+                        { keys: "Ctrl+Alt+O", action: qsTr("Replace contents from file") },
+                        { keys: "Ctrl+Alt+S", action: qsTr("Save a copy") },
+                        { keys: "Ctrl+Shift+E", action: qsTr("Open containing folder") },
+                        { keys: "Ctrl+Shift+D", action: qsTr("Choose notes folder") },
+                        { keys: "Ctrl+Alt+D", action: qsTr("Restore default folder") },
+                        { keys: "Ctrl+Shift+F", action: qsTr("Toggle focus mode") },
+                        { keys: "Ctrl+Return", action: qsTr("Toggle checkbox") },
+                        { keys: "Ctrl+T", action: qsTr("Insert date and time") },
+                        { keys: "Ctrl+D", action: qsTr("Duplicate line or selection") },
+                        { keys: "Alt+↑ / ↓", action: qsTr("Move lines") },
+                        { keys: "Ctrl+B", action: qsTr("Pin or unpin in Recent Notes") },
+                        { keys: "Alt+C", action: qsTr("Match case") },
+                        { keys: "F3 / Shift+F3", action: qsTr("Next or previous match in find") },
+                        { keys: "Ctrl+Z / Ctrl+Shift+Z", action: qsTr("Undo or redo") },
+                        { keys: "PgUp / PgDn", action: qsTr("Scroll shortcuts") },
                         { keys: "Ctrl+F", action: qsTr("Find in note") },
                         { keys: "Enter / Shift+Enter", action: qsTr("Next or previous match in find") },
                         { keys: "Super+C / Ctrl+C", action: qsTr("Copy selection or entire note") },

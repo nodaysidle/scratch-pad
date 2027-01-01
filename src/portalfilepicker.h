@@ -19,6 +19,8 @@ public:
     ~PortalFilePicker() override;
 
     void openTextFile() override;
+    void saveCopy() override;
+    void chooseFolder() override;
 
 private slots:
     void onOpenFileReply(QDBusPendingCallWatcher *watcher);
@@ -26,6 +28,7 @@ private slots:
     void onPortalOwnerChanged(const QString &serviceName, const QString &oldOwner, const QString &newOwner);
 
 private:
+    void request(const QString &title, bool save, bool folder);
     void cleanupRequest();
     bool subscribeToRequest(const QString &objectPath);
     void unsubscribeFromRequest();

@@ -58,6 +58,8 @@ public:
     int openCalls = 0;
     QString nextPath;
 
+    void saveCopy() override { openTextFile(); }
+    void chooseFolder() override { openTextFile(); }
     void openTextFile() override {
         ++openCalls;
         if (!nextPath.isEmpty()) {
@@ -230,6 +232,13 @@ private slots:
         QTRY_COMPARE(font().pixelSize(), base + 1);
         QTest::keyClick(h.window, Qt::Key_Escape);
         QTRY_VERIFY(editor->hasActiveFocus());
+        QCOMPARE(font().pixelSize(), base);
+        QTest::keyClick(h.window, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(search->hasActiveFocus());
+        size->forceActiveFocus();
+        QTest::keyClick(h.window, Qt::Key_Up);
+        click(done);
+        QTRY_VERIFY(editor->hasActiveFocus());
         QVERIFY(!h.backend->dirty());
         QCOMPARE(editor->property("text").toString(), QStringLiteral("unchanged"));
         QTest::keyClick(h.window, Qt::Key_Z, Qt::ControlModifier);
@@ -336,7 +345,7 @@ private slots:
         QTest::keyClick(h.window, Qt::Key_P, Qt::ControlModifier);
         QTRY_COMPARE(recentOverlay->property("opened").toBool(), true);
         QTRY_VERIFY(filterInput->hasActiveFocus());
-        QCOMPARE(h.backend->recentNotes().size(), 1);
+        QTRY_COMPARE(h.backend->recentNotes().size(), 1);
 
         // Press Enter to open the highlighted note.
         QTest::keyClick(h.window, Qt::Key_Return);
@@ -357,7 +366,7 @@ private slots:
         QCOMPARE(files, QStringList{seeded.fileName});
     }
 
-    void externalFileOpenTriggersConfirmDialogAndPausesAutosave() {
+    void explicitReplacementTriggersConfirmDialogAndPausesAutosave() {
         UiHarness h;
         QVERIFY(h.init());
 
@@ -379,9 +388,9 @@ private slots:
         QTRY_COMPARE(h.backend->dirty(), true);
         QCOMPARE(h.backend->autosavePaused(), false);
 
-        // Trigger external open via fake FilePicker (Ctrl+O).
+        // Trigger external open via fake FilePicker (Ctrl+Alt+O).
         h.picker->nextPath = extPath;
-        QTest::keyClick(h.window, Qt::Key_O, Qt::ControlModifier);
+        QTest::keyClick(h.window, Qt::Key_O, Qt::ControlModifier | Qt::AltModifier);
 
         QTRY_COMPARE(h.picker->openCalls, 1);
         QTRY_COMPARE(confirmDialog->property("opened").toBool(), true);
@@ -397,7 +406,7 @@ private slots:
 
         // Open again and accept -> replaces editor content (undoable!) and unpauses autosave.
         h.picker->nextPath = extPath;
-        QTest::keyClick(h.window, Qt::Key_O, Qt::ControlModifier);
+        QTest::keyClick(h.window, Qt::Key_O, Qt::ControlModifier | Qt::AltModifier);
         QTRY_COMPARE(h.picker->openCalls, 2);
         QTRY_COMPARE(confirmDialog->property("opened").toBool(), true);
         QCOMPARE(h.backend->autosavePaused(), true);
@@ -625,7 +634,7 @@ private slots:
         QCOMPARE(h.backend->saveState(), QStringLiteral("saved"));
         QCOMPARE(h.backend->currentFileName(), QStringLiteral("2026-12-01-meeting.md"));
         QCOMPARE(h.backend->currentFilePath(), existingExt);
-        QCOMPARE(h.backend->toastMessage(), QStringLiteral("Saved 2026-12-01-meeting.md"));
+        QVERIFY(h.backend->toastMessage().isEmpty());
         {
             QFile f(existingExt);
             QVERIFY(f.open(QIODevice::ReadOnly));
@@ -700,6 +709,245 @@ private slots:
         QVERIFY(h.backend->saveNow());
         QCOMPARE(QDir(h.store->scratchDir()).entryList({QStringLiteral("*.md")}, QDir::Files), scratchFiles);
     }
+
+    void openImportAndConflicts() {
+        UiHarness h;
+        QVERIFY(h.init());
+        const auto first = h.tmpDir.filePath("budget.md");
+        const auto second = h.tmpDir.filePath("agenda.md");
+        const auto copy = h.tmpDir.filePath("recovered.md");
+        auto write = [](const QString &path, const QByteArray &text) {
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write(text), text.size());
+        };
+        auto read = [](const QString &path) {
+            QFile f(path);
+            if (!f.open(QIODevice::ReadOnly))
+                return QByteArray();
+            return f.readAll();
+        };
+        write(first, "Budget");
+        write(second, "Agenda");
+        h.backend->openFilePath(first);
+        typeText(h.window, "My ");
+        h.picker->nextPath = second;
+        QTest::keyClick(h.window, Qt::Key_O, Qt::ControlModifier);
+        QCOMPARE(h.backend->currentFilePath(), second);
+        QCOMPARE(read(first), "My Budget");
+        QCOMPARE(read(second), "Agenda");
+        write(first, "");
+        h.backend->openFilePath(first);
+        h.picker->nextPath = second;
+        QTest::keyClick(h.window, Qt::Key_O, Qt::ControlModifier);
+        QCOMPARE(read(first), "");
+        QCOMPARE(h.backend->currentFilePath(), second);
+        typeText(h.window, "My ");
+        write(second, "Changed elsewhere");
+        QVERIFY(!h.backend->saveNow());
+        QVERIFY(h.backend->conflict());
+        h.backend->newNote();
+        QCOMPARE(h.backend->currentFilePath(), second);
+        QCOMPARE(read(second), "Changed elsewhere");
+        h.backend->reloadConflict();
+        QVERIFY(!h.backend->dirty());
+        QCOMPARE(h.findItem("editor")->property("text").toString(), "Changed elsewhere");
+        typeText(h.window, "A");
+        write(second, "Different");
+        QVERIFY(!h.backend->saveNow());
+        h.backend->overwriteConflict();
+        QCOMPARE(read(second), "AChanged elsewhere");
+        typeText(h.window, "B");
+        write(second, "External");
+        QVERIFY(!h.backend->saveNow());
+        h.picker->nextPath = copy;
+        h.backend->requestCopy();
+        QCOMPARE(read(second), "External");
+        QCOMPARE(read(copy), "ABChanged elsewhere");
+        QVERIFY(!h.backend->dirty());
+        QVERIFY(!h.backend->conflict());
+        h.picker->nextPath = second;
+        h.backend->requestImport();
+        QVERIFY(!h.backend->external());
+        QCOMPARE(read(h.backend->currentFilePath()), "External");
+        QCOMPARE(read(copy), "ABChanged elsewhere");
+    }
+
+    void searchPinAndResume() {
+        UiHarness h;
+        QVERIFY(h.init());
+        const auto first = h.store->saveNote("Move\n" + QString(2400, 'a') + "\nOrange umbrella", {});
+        const auto second = h.store->saveNote("Weekend\nBridge", {});
+        QVERIFY(first.ok && second.ok);
+        auto &backend = *h.backend;
+        backend.searchNotes("bridge");
+        backend.searchNotes("UMBRELLA");
+        QTRY_VERIFY(!backend.searching());
+        QCOMPARE(backend.recentNotes().size(), 1);
+        QVERIFY(backend.recentNotes()[0].toMap()["snippet"].toString().contains("umbrella"));
+        backend.togglePin(first.fileName);
+        backend.refreshRecentNotes();
+        QTRY_VERIFY(!backend.searching());
+        QCOMPARE(backend.recentNotes().first().toMap()["fileName"].toString(), first.fileName);
+        QVERIFY(backend.recentNotes().first().toMap()["pinned"].toBool());
+        backend.openRecentNote(first.fileName);
+        auto *editor = h.findItem("editor");
+        editor->setProperty("cursorPosition", 25);
+        backend.openRecentNote(second.fileName);
+        backend.openRecentNote(first.fileName);
+        QCOMPARE(editor->property("cursorPosition").toInt(), 25);
+        editor->setProperty("cursorPosition", 0);
+        typeText(h.window, "Edited ");
+        QVERIFY(backend.saveNow());
+        backend.refreshRecentNotes();
+        QTRY_VERIFY(!backend.searching());
+        QCOMPARE(backend.recentNotes().first().toMap()["fileName"].toString(), backend.currentFileName());
+        QVERIFY(backend.recentNotes().first().toMap()["pinned"].toBool());
+    }
+
+    void compactActionsAndHelp() {
+        UiHarness h;
+        QVERIFY(h.init());
+        h.window->resize(360, 200);
+        typeText(h.window, "Quarterly product planning session");
+        QVERIFY(h.backend->saveNow());
+        typeText(h.window, " more");
+        QTRY_VERIFY(h.findItem("fileNameButton")->isVisible());
+        for (const auto name : {"findButton", "openButton", "saveButton", "fontButton", "helpButton"}) {
+            auto *item = h.findItem(name);
+            QVERIFY(item && item->isVisible());
+            QTRY_VERIFY(item->mapToScene(item->boundingRect().topRight()).x() <= h.window->width());
+        }
+        QTest::keyClick(h.window, Qt::Key_F1);
+        QTRY_VERIFY(h.findObj("helpOverlay")->property("opened").toBool());
+        QTest::keyClick(h.window, Qt::Key_PageDown);
+        QTRY_VERIFY(h.findItem("helpScroll")->property("contentY").toReal() > 0);
+        QTest::keyClick(h.window, Qt::Key_Home);
+        QTRY_COMPARE(h.findItem("helpScroll")->property("contentY").toReal(), 0.0);
+        QTest::keyClick(h.window, Qt::Key_Escape);
+        QTRY_VERIFY(h.findItem("editor")->hasActiveFocus());
+        QTest::keyClick(h.window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+        QVERIFY(!h.findItem("statusBar")->isVisible());
+        QTest::keyClick(h.window, Qt::Key_Escape);
+        QTRY_VERIFY(h.findItem("statusBar")->isVisible());
+    }
+
+    void writingKeys() {
+        UiHarness h;
+        QVERIFY(h.init());
+        auto *editor = h.findItem("editor");
+        auto text = [editor] { return editor->property("text").toString(); };
+        typeText(h.window, "one\ntwo");
+        QTest::keyClick(h.window, Qt::Key_Up, Qt::AltModifier);
+        QCOMPARE(text(), "two\none");
+        QTest::keyClick(h.window, Qt::Key_Down, Qt::AltModifier);
+        QCOMPARE(text(), "one\ntwo");
+        QTest::keyClick(h.window, Qt::Key_D, Qt::ControlModifier);
+        QCOMPARE(text(), "one\ntwo\ntwo");
+        QTest::keyClick(h.window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(text(), "one\ntwo\n- [ ] two");
+        QTest::keyClick(h.window, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(text(), "one\ntwo\n- [x] two");
+        QTest::keyClick(h.window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(text(), "one\ntwo\n- [ ] two");
+        editor->setProperty("cursorPosition", text().size());
+        QTest::keyClick(h.window, Qt::Key_T, Qt::ControlModifier);
+        QVERIFY(text().endsWith(h.backend->timestamp()));
+        QTest::keyClick(h.window, Qt::Key_F, Qt::ControlModifier);
+        typeText(h.window, "two");
+        QTest::keyClick(h.window, Qt::Key_F3);
+        QCOMPARE(h.findItem("findBar")->property("currentIndex").toInt(), 1);
+        QTest::keyClick(h.window, Qt::Key_F3, Qt::ShiftModifier);
+        QCOMPARE(h.findItem("findBar")->property("currentIndex").toInt(), 0);
+    }
+
+    void fastRecentAndFailedSave() {
+        UiHarness h;
+        QVERIFY(h.init());
+        const auto first = h.store->saveNote("Move\n" + QString(2400, 'a') + "\nOrange umbrella", {});
+        QVERIFY(first.ok);
+        QTest::keyClick(h.window, Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(h.findItem("recentFilterInput")->hasActiveFocus());
+        typeText(h.window, "umbrella");
+        QTest::keyClick(h.window, Qt::Key_Return);
+        QTRY_COMPARE(h.backend->currentFileName(), first.fileName);
+        QTRY_VERIFY(h.findItem("editor")->hasActiveFocus());
+        h.backend->newNote();
+        QVERIFY(QDir(h.store->scratchDir()).rename(h.store->scratchDir(), h.store->scratchDir() + "-moved"));
+        QFile blocker(h.store->scratchDir());
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        blocker.close();
+        typeText(h.window, "Keep this draft");
+        h.picker->nextPath = h.tmpDir.filePath("elsewhere.md");
+        h.backend->requestOpenExternal();
+        QVERIFY(h.backend->dirty());
+        QCOMPARE(h.findItem("editor")->property("text").toString(), "Keep this draft");
+        QVERIFY(h.findItem("errorBanner")->isVisible());
+        h.picker->nextPath = h.tmpDir.filePath("copy.md");
+        h.backend->requestCopy();
+        QVERIFY(!h.backend->dirty());
+        QCOMPARE(h.store->readExternalFile(h.tmpDir.filePath("copy.md")).text, "Keep this draft");
+    }
+
+    void changeFolderLeavesOriginalIntact() {
+        UiHarness h;
+        QVERIFY(h.init());
+        const auto env = qgetenv("SCRATCHPAD_DIR");
+        const auto restore = qScopeGuard([&] {
+            if (env.isNull())
+                qunsetenv("SCRATCHPAD_DIR");
+            else
+                qputenv("SCRATCHPAD_DIR", env);
+        });
+        qunsetenv("SCRATCHPAD_DIR");
+        typeText(h.window, "Old location");
+        const auto old = h.store->scratchDir();
+        const auto folder = h.tmpDir.filePath("chosen");
+        QVERIFY(QDir().mkpath(folder));
+        h.picker->nextPath = folder;
+        h.backend->requestFolder();
+        QCOMPARE(h.backend->notesFolder(), folder);
+        QCOMPARE(NoteStore().scratchDir(), folder);
+        QCOMPARE(QDir(old).entryList({"*.md"}, QDir::Files).size(), 1);
+        typeText(h.window, "New location");
+        QVERIFY(h.backend->saveNow());
+        QCOMPARE(QFileInfo(h.backend->currentFilePath()).absolutePath(), folder);
+    }
+
+    void catalogs() {
+        QTemporaryDir tmp;
+        Translator translator(tmp.filePath("language"));
+        const auto read = [](const QString &lang) {
+            QFile f(":/i18n/" + lang + ".json");
+            if (!f.open(QIODevice::ReadOnly))
+                return QJsonObject{};
+            return QJsonDocument::fromJson(f.readAll()).object();
+        };
+        const auto english = read("en");
+        QVERIFY(!english.isEmpty());
+        QSet<QString> keys;
+        const QDir src(QFileInfo(QString::fromUtf8(__FILE__)).dir().absoluteFilePath("../src"));
+        const QRegularExpression translated(QStringLiteral("\\b(?:tr|qsTr)\\(\"([^\"]+)\""));
+        for (const auto &name : src.entryList({"*.qml", "*.cpp"}, QDir::Files)) {
+            QFile f(src.filePath(name));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            auto matches = translated.globalMatch(QString::fromUtf8(f.readAll()));
+            while (matches.hasNext())
+                keys.insert(matches.next().captured(1));
+        }
+        QCOMPARE(keys.size(), english.size());
+        for (const auto &lang : {"da", "ar"}) {
+            const auto catalog = read(lang);
+            QCOMPARE(catalog.keys(), english.keys());
+            for (const auto &key : keys) {
+                const auto value = catalog.value(key).toString();
+                QVERIFY2(!value.isEmpty(), qPrintable(key));
+                for (const auto &arg : {"%1", "%2"})
+                    QCOMPARE(value.count(arg), key.count(arg));
+            }
+        }
+    }
+
 };
 
 QTEST_MAIN(UiTests)

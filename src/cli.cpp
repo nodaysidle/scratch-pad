@@ -13,7 +13,7 @@
 
 namespace {
 
-constexpr auto kVersion = "0.3.2";
+constexpr auto kVersion = "0.5.0";
 
 void writeOut(const QByteArray &data) {
     if (!data.isEmpty())
@@ -29,14 +29,14 @@ void writeErr(const QString &message) {
 
 void printHelp() {
     const QByteArray help =
-        "Scratch Pad " "0.3.2" "\n"
+        "Scratch Pad " "0.5.0" "\n"
         "\n"
         "Usage:\n"
         "  scratch-pad [file]                 Open the scratch pad (or load a file)\n"
-        "  scratch-pad list [--json]          List notes in ~/Downloads/SCRATCHPAD\n"
+        "  scratch-pad list [--json]          List notes in the selected notes folder\n"
         "  scratch-pad read <name>            Print a saved note to stdout\n"
         "  scratch-pad new [--stdin] [--json] [text...]\n"
-        "                                     Create a new note in ~/Downloads/SCRATCHPAD\n"
+        "                                     Create a new note in the selected notes folder\n"
         "  scratch-pad --version              Print version and exit\n"
         "  scratch-pad --help                 Show this help and exit\n";
     writeOut(help);

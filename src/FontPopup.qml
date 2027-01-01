@@ -16,9 +16,14 @@ Popup {
     modal: true
     dim: false
     focus: true
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    closePolicy: Popup.CloseOnPressOutside
 
     readonly property int uiSize: Math.max(12, Math.min(14, theme.baseTextSize))
+    property bool cancelled: false
+    function cancelPreview() {
+        cancelled = true
+        close()
+    }
     property var families: []
     readonly property var matches: {
         const query = search.text.trim().toLowerCase()
@@ -29,14 +34,14 @@ Popup {
         if (search.activeFocus)
             search.copy()
         else if (sizeBox.activeFocus)
-            sizeBox.contentItem.copy()
+            sizeBox.input.copy()
     }
 
     function pasteInput() {
         if (search.activeFocus)
             search.paste()
         else if (sizeBox.activeFocus)
-            sizeBox.contentItem.paste()
+            sizeBox.input.paste()
     }
 
     function showCurrentFont() {
@@ -48,9 +53,12 @@ Popup {
 
     onAboutToShow: {
         // The system fixed font can be a generic alias absent from Qt's list.
-        families = [theme.monoFamily, ...Qt.fontFamilies().filter(name => name !== theme.monoFamily)]
+        cancelled = false
+        theme.beginFontPreview()
+        families = theme.fontChoices(monoOnly.checked)
     }
     onOpened: showCurrentFont()
+    onAboutToHide: theme.endFontPreview(!cancelled)
 
     background: Rectangle {
         color: theme.lighterBackground
@@ -64,37 +72,66 @@ Popup {
         LayoutMirroring.childrenInherit: true
 
         Keys.onPressed: function(event) {
-            if (event.key === Qt.Key_Comma && (event.modifiers & Qt.ControlModifier)) {
+            if (event.key === Qt.Key_Escape) {
+                root.cancelPreview()
+                event.accepted = true
+            } else if (event.key === Qt.Key_Comma && (event.modifiers & Qt.ControlModifier)) {
                 root.close()
                 event.accepted = true
             }
         }
 
-        Basic.TextField {
-            id: search
-            objectName: "fontSearch"
+        RowLayout {
             Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            Layout.preferredHeight: 32
-            leftPadding: 9
-            rightPadding: 9
-            font.pixelSize: root.uiSize
-            placeholderText: qsTr("Search fonts…")
-            placeholderTextColor: theme.darkForeground
-            color: theme.foreground
-            selectionColor: theme.selection
-            selectedTextColor: theme.selectionForeground
-            background: Rectangle {
-                radius: theme.smallRadius
-                color: theme.background
-                border.color: search.activeFocus ? theme.accent : theme.selection
+            Basic.TextField {
+                id: search
+                objectName: "fontSearch"
+                Accessible.name: qsTr("Search fonts…")
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredHeight: 32
+                leftPadding: 9
+                rightPadding: 9
+                font.pixelSize: root.uiSize
+                placeholderText: qsTr("Search fonts…")
+                placeholderTextColor: theme.darkForeground
+                color: theme.foreground
+                selectionColor: theme.selection
+                selectedTextColor: theme.selectionForeground
+                background: Rectangle {
+                    radius: theme.smallRadius
+                    color: theme.background
+                    border.color: search.activeFocus ? theme.accent : theme.selection
+                }
+                Keys.onDownPressed: fonts.incrementCurrentIndex()
+                Keys.onUpPressed: fonts.decrementCurrentIndex()
+                onAccepted: {
+                    if (fonts.currentIndex >= 0) {
+                        theme.setEditorFontFamily(root.matches[fonts.currentIndex])
+                        root.close()
+                    }
+                }
             }
-            Keys.onDownPressed: fonts.incrementCurrentIndex()
-            Keys.onUpPressed: fonts.decrementCurrentIndex()
-            onAccepted: {
-                if (fonts.currentIndex >= 0) {
-                    theme.setEditorFontFamily(root.matches[fonts.currentIndex])
-                    root.close()
+
+            Basic.Button {
+                id: monoOnly
+                objectName: "monoOnly"
+                checkable: true
+                text: qsTr("Mono")
+                Accessible.name: qsTr("Monospace only")
+                ToolTip.visible: hovered
+                ToolTip.text: Accessible.name
+                Layout.preferredHeight: 32
+                palette.buttonText: checked ? theme.accentForeground : theme.foreground
+                background: Rectangle {
+                    color: monoOnly.checked ? theme.accent : theme.darkBackground
+                    radius: theme.smallRadius
+                    border.width: monoOnly.activeFocus ? 1 : 0
+                    border.color: theme.accent
+                }
+                onToggled: {
+                    root.families = theme.fontChoices(checked)
+                    search.forceActiveFocus()
                 }
             }
         }
@@ -143,7 +180,7 @@ Popup {
                         color: row.highlighted ? theme.selectionForeground : theme.foreground
                     }
                     Label {
-                        text: "Aa"
+                        text: "Aa 0O 1l"
                         font.family: row.modelData
                         font.pixelSize: root.uiSize + 2
                         color: row.highlighted ? theme.selectionForeground : theme.darkForeground
@@ -173,6 +210,7 @@ Popup {
             SpinBox {
                 id: sizeBox
                 objectName: "fontSize"
+                readonly property TextInput input: contentItem as TextInput
                 Accessible.name: qsTr("Size (px)")
                 Layout.preferredWidth: 104
                 Layout.preferredHeight: 32
@@ -214,6 +252,8 @@ Popup {
                 ToolTip.delay: 500
                 ToolTip.text: qsTr("Use Omarchy defaults")
                 onClicked: {
+                    monoOnly.checked = false
+                    root.families = theme.fontChoices(false)
                     theme.resetEditorFont()
                     root.showCurrentFont()
                 }

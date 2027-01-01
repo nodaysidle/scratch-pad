@@ -1,3 +1,4 @@
+#include <QIcon>
 // Theme watching follows Omacut and Plain (MIT, David Heinemeier Hansson).
 #include "theme.h"
 
@@ -489,3 +490,42 @@ void Theme::reload() {
         emit changed();
     }
 }
+
+QStringList Theme::fontChoices(bool fixedOnly) const {
+    QStringList all = QFontDatabase::families();
+    QStringList choices{m_monoFamily};
+    auto append = [&](const QString &name) {
+        if (name != m_monoFamily && (!fixedOnly || QFontDatabase::isFixedPitch(name)))
+            choices.append(name);
+    };
+    for (const auto &name : m_settings.value("recent").toStringList())
+        if (all.removeOne(name))
+            append(name);
+    for (const auto &name : all)
+        append(name);
+    return choices;
+}
+
+void Theme::beginFontPreview() {
+    m_previewFamily = m_editorFamily;
+    m_previewSize = m_editorSize;
+    m_previewZoom = m_zoomDelta;
+}
+
+void Theme::endFontPreview(bool accept) {
+    if (!accept) {
+        resetEditorFont();
+        if (!m_previewFamily.isEmpty())
+            setEditorFontFamily(m_previewFamily);
+        if (m_previewSize)
+            setEditorFontSize(m_previewSize);
+        m_zoomDelta = m_previewZoom;
+        emit changed();
+    } else if (!m_editorFamily.isEmpty()) {
+        auto recent = m_settings.value("recent").toStringList();
+        recent.removeAll(m_editorFamily);
+        recent.prepend(m_editorFamily);
+        m_settings.setValue("recent", recent.mid(0, 4));
+    }
+}
+bool Theme::hasIcon(const QString &name) const { return QIcon::hasThemeIcon(name); }
